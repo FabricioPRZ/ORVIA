@@ -1,49 +1,62 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import Home, { type Section } from "./Home";
+import { useSpatialNavigation } from "./useSpatialNavigation";
 import "./App.css";
 
-const THEMES = ["midnight", "minimal"] as const;
-type Theme = (typeof THEMES)[number];
-type AppInfo = { name: string; version: string };
+const toggleFullscreen = () => invoke<boolean>("toggle_fullscreen");
 
 export default function App() {
-  const [info, setInfo] = useState<AppInfo>();
-  const [theme, setTheme] = useState<Theme>("midnight");
-  const [error, setError] = useState("");
+  const [version, setVersion] = useState("…");
+  const [section, setSection] = useState<Section | null>(null);
+  const [last, setLast] = useState<Section>("Películas");
+  const [tv, setTv] = useState(false);
+  useSpatialNavigation();
+
+  const toggleTv = () => toggleFullscreen().then(setTv).catch(console.error);
 
   useEffect(() => {
-    invoke<AppInfo>("app_info").then(setInfo).catch((e) => setError(String(e)));
-    invoke<{ theme: Theme }>("get_preferences")
-      .then((p) => setTheme(p.theme))
-      .catch((e) => setError(String(e)));
+    invoke<{ version: string }>("app_info")
+      .then((i) => setVersion(i.version))
+      .catch(console.error);
+    invoke<boolean>("get_fullscreen").then(setTv).catch(console.error);
   }, []);
 
   useEffect(() => {
-    document.documentElement.dataset.theme = theme;
-  }, [theme]);
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setSection(null);
+      if (e.key === "F11" && !e.repeat) {
+        e.preventDefault();
+        toggleFullscreen().then(setTv).catch(console.error);
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, []);
 
-  async function changeTheme(next: Theme) {
-    try {
-      await invoke("set_theme", { theme: next });
-      setTheme(next);
-      setError("");
-    } catch (e) {
-      setError(String(e));
-    }
+  useEffect(() => {
+    document.documentElement.dataset.mode = tv ? "tv" : "desktop";
+  }, [tv]);
+
+  function open(next: Section) {
+    setLast(next);
+    setSection(next);
   }
 
   return (
     <main>
-      <h1>{info?.name ?? "ORVIA"}</h1>
-      <p>Versión {info?.version ?? "…"}</p>
-      <div role="group" aria-label="Tema">
-        {THEMES.map((t) => (
-          <button key={t} aria-pressed={t === theme} onClick={() => changeTheme(t)}>
-            {t}
-          </button>
-        ))}
-      </div>
-      {error && <p role="alert">{error}</p>}
+      {section === null ? (
+        <Home last={last} onOpen={open} />
+      ) : (
+        <section>
+          <button autoFocus onClick={() => setSection(null)}>← Inicio</button>
+          <h2>{section}</h2>
+          <p>{section === "Ajustes" ? `Versión ${version}` : "Próximamente."}</p>
+          {section === "Ajustes" && (
+            <button aria-pressed={tv} onClick={toggleTv}>Modo TV (F11)</button>
+          )}
+        </section>
+      )}
     </main>
   );
 }

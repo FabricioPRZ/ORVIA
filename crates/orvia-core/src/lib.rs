@@ -9,6 +9,8 @@ pub enum Theme {
     #[default]
     Midnight,
     Minimal,
+    #[serde(rename = "liquid-glass")]
+    LiquidGlass,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]

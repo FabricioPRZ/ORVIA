@@ -1,3 +1,4 @@
+mod display;
 mod recovery;
 mod startup;
 

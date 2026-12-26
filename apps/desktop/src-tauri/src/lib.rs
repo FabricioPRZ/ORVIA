@@ -5,7 +5,7 @@ use orvia_database::Database;
 use platform::TauriPlatform;
 use serde::Serialize;
 use std::{error::Error, path::Path, sync::Mutex};
-use tauri::{App, AppHandle, Manager, State};
+use tauri::{App, AppHandle, Manager, State, WebviewWindow};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
 
 struct Db(Mutex<Database>);
@@ -43,6 +43,19 @@ fn set_theme(db: State<Db>, theme: Theme) -> Result<(), String> {
         .map_err(report)
 }
 
+#[tauri::command]
+fn get_fullscreen(db: State<Db>) -> Result<bool, String> {
+    db.0.lock().map_err(report)?.fullscreen().map_err(report)
+}
+
+#[tauri::command]
+fn toggle_fullscreen(window: WebviewWindow, db: State<Db>) -> Result<bool, String> {
+    let next = !window.is_fullscreen().map_err(report)?;
+    window.set_fullscreen(next).map_err(report)?;
+    db.0.lock().map_err(report)?.set_fullscreen(next).map_err(report)?;
+    Ok(next)
+}
+
 fn init_logging(app: &App, dir: &Path) -> Result<(), Box<dyn Error>> {
     let file = RollingFileAppender::builder()
         .rotation(Rotation::DAILY)
@@ -68,6 +81,11 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     if recovered {
         tracing::warn!("base de datos dañada: apartada y recuperada");
     }
+    if db.fullscreen()? {
+        if let Some(window) = app.get_webview_window("main") {
+            window.set_fullscreen(true)?;
+        }
+    }
     app.manage(Db(Mutex::new(db)));
     tracing::info!("ORVIA {} iniciada", app.package_info().version);
     Ok(())
@@ -77,7 +95,13 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
 pub fn run() {
     tauri::Builder::default()
         .setup(setup)
-        .invoke_handler(tauri::generate_handler![app_info, get_preferences, set_theme])
+        .invoke_handler(tauri::generate_handler![
+            app_info,
+            get_preferences,
+            set_theme,
+            get_fullscreen,
+            toggle_fullscreen
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

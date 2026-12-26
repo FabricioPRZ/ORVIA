@@ -1,0 +1,10 @@
+[package]
+name = "orvia-database"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+orvia-core = { version = "0.1.0", path = "../orvia-core" }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+serde_json = "1.0.157"
+thiserror = "2.0.24"

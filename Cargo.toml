@@ -1,0 +1,3 @@
+[workspace]
+members = ["apps/desktop/src-tauri", "crates/orvia-core", "crates/orvia-database"]
+resolver = "2"

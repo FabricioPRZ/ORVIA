@@ -614,10 +614,12 @@ dependencies = [
  "orvia-api",
  "orvia-core",
  "orvia-database",
+ "orvia-system",
  "serde",
  "serde_json",
  "tauri",
  "tauri-build",
+ "tokio",
  "tracing",
  "tracing-appender",
  "tracing-subscriber",
@@ -2137,6 +2139,8 @@ name = "orvia-api"
 version = "0.1.0"
 dependencies = [
  "axum",
+ "orvia-core",
+ "orvia-system",
  "qrcode",
  "serde",
  "serde_json",
@@ -2148,6 +2152,7 @@ name = "orvia-core"
 version = "0.1.0"
 dependencies = [
  "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -2158,6 +2163,19 @@ dependencies = [
  "rusqlite",
  "serde_json",
  "thiserror 2.0.24",
+]
+
+[[package]]
+name = "orvia-system"
+version = "0.1.0"
+dependencies = [
+ "futures-util",
+ "libc",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tokio-tungstenite",
+ "tracing",
 ]
 
 [[package]]

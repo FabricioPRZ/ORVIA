@@ -1,15 +1,17 @@
 mod platform;
 mod remote;
+mod tv;
 
 use orvia_core::{Platform, Preferences, Theme};
 use orvia_database::Database;
 use platform::TauriPlatform;
 use serde::Serialize;
-use std::{error::Error, path::Path, sync::Mutex};
-use tauri::{App, AppHandle, Manager, State, WebviewWindow};
+use std::{error::Error, path::Path};
+use tauri::{App, AppHandle, Manager, RunEvent, State, WebviewWindow};
 use tracing_appender::rolling::{RollingFileAppender, Rotation};
+use tv::{SharedTv, TvState};
 
-struct Db(Mutex<Database>);
+type Tv<'a> = State<'a, SharedTv>;
 
 #[derive(Serialize)]
 struct AppInfo {
@@ -32,28 +34,28 @@ fn report(e: impl std::fmt::Display) -> String {
 }
 
 #[tauri::command]
-fn get_preferences(db: State<Db>) -> Result<Preferences, String> {
-    db.0.lock().map_err(report)?.preferences().map_err(report)
+fn get_preferences(tv: Tv) -> Result<Preferences, String> {
+    tv.db.lock().map_err(report)?.preferences().map_err(report)
 }
 
 #[tauri::command]
-fn set_theme(db: State<Db>, theme: Theme) -> Result<(), String> {
-    db.0.lock()
+fn set_theme(tv: Tv, theme: Theme) -> Result<(), String> {
+    tv.db.lock()
         .map_err(report)?
         .save_preferences(&Preferences { theme })
         .map_err(report)
 }
 
 #[tauri::command]
-fn get_fullscreen(db: State<Db>) -> Result<bool, String> {
-    db.0.lock().map_err(report)?.fullscreen().map_err(report)
+fn get_fullscreen(tv: Tv) -> Result<bool, String> {
+    tv.db.lock().map_err(report)?.fullscreen().map_err(report)
 }
 
 #[tauri::command]
-fn toggle_fullscreen(window: WebviewWindow, db: State<Db>) -> Result<bool, String> {
+fn toggle_fullscreen(window: WebviewWindow, tv: Tv) -> Result<bool, String> {
     let next = !window.is_fullscreen().map_err(report)?;
     window.set_fullscreen(next).map_err(report)?;
-    db.0.lock().map_err(report)?.set_fullscreen(next).map_err(report)?;
+    tv.db.lock().map_err(report)?.set_fullscreen(next).map_err(report)?;
     Ok(next)
 }
 
@@ -82,12 +84,15 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     if recovered {
         tracing::warn!("base de datos dañada: apartada y recuperada");
     }
-    if db.fullscreen()? {
-        if let Some(window) = app.get_webview_window("main") {
+    if db.fullscreen()?
+        && let Some(window) = app.get_webview_window("main") {
             window.set_fullscreen(true)?;
         }
-    }
-    app.manage(Db(Mutex::new(db)));
+    let tv = TvState::new(app.handle().clone(), platform.data_dir()?, db);
+    app.manage(tv.clone());
+    tv.clone().watch_app();
+    let handle = app.handle().clone();
+    tv.watch_network(move || handle.state::<remote::Remote>().in_use());
     tracing::info!("ORVIA {} iniciada", app.package_info().version);
     Ok(())
 }
@@ -104,8 +109,21 @@ pub fn run() {
             get_fullscreen,
             toggle_fullscreen,
             remote::remote_info,
-            remote::wallpaper
+            tv::tv_state,
+            tv::launch,
+            tv::photos,
+            tv::photo,
+            tv::wallpaper
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running tauri application");
+        .build(tauri::generate_context!())
+        .expect("error while running tauri application")
+        .run(|app, event| {
+            if let RunEvent::Exit = event {
+                let tv = app.state::<SharedTv>();
+                tv.close_app();
+                if tv.network.hotspot().is_some() {
+                    tv.network.forget_hotspot();
+                }
+            }
+        });
 }

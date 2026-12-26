@@ -18,7 +18,7 @@ export function useSpatialNavigation() {
       if (!dir || e.altKey || e.ctrlKey || e.metaKey) return;
       e.preventDefault();
 
-      const items = [...document.querySelectorAll<HTMLButtonElement>("button:not(:disabled)")];
+      const items = [...document.querySelectorAll<HTMLButtonElement>("button:not(:disabled, [inert] *)")];
       const current = items.find((el) => el === document.activeElement);
       if (!current) return items[0]?.focus();
 

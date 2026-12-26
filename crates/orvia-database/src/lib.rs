@@ -1,4 +1,5 @@
 mod display;
+mod home;
 mod recovery;
 mod startup;
 
@@ -110,6 +111,7 @@ mod tests {
 
         let db = Database::open(&db_path).unwrap();
         assert_eq!(db.preferences().unwrap().theme, Theme::Midnight);
+        drop(db); // Windows no borra archivos abiertos
         fs::remove_dir_all(dir).unwrap();
     }
 }

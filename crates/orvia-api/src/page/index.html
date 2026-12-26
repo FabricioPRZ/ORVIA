@@ -1,0 +1,75 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#0f1416">
+<title>ORVIA</title>
+<link rel="stylesheet" href="/page.css">
+</head>
+<body>
+<header><h1>ORVIA</h1><p id="status" role="status">Conectando…</p></header>
+
+<main>
+<section id="control">
+  <p id="open" class="card" hidden></p>
+  <div id="pad">
+    <button data-c="back">Atrás</button><button data-c="up" aria-label="Arriba">▲</button><button data-c="home">Inicio</button>
+    <button data-c="left" aria-label="Izquierda">◀</button><button data-c="select" class="main">OK</button><button data-c="right" aria-label="Derecha">▶</button>
+    <span></span><button data-c="down" aria-label="Abajo">▼</button><button data-c="play" id="play" aria-label="Reproducir o pausar">▶❚❚</button>
+  </div>
+  <div id="mouse" hidden>
+    <div id="track">Desliza para mover el puntero, toca para hacer clic y usa dos dedos para bajar</div>
+    <form id="type"><input name="text" maxlength="200" placeholder="Escribir en la TV" autocomplete="off" autocapitalize="none"><button>Enviar</button><button type="button" data-c="backspace" aria-label="Borrar">⌫</button></form>
+  </div>
+  <h2>Abrir</h2>
+  <div id="launch" class="grid"></div>
+</section>
+
+<section id="apps" hidden>
+  <p id="browser" class="card" hidden></p>
+  <h2>En la TV</h2><div id="mine" class="list"></div>
+  <h2>Accesos web</h2><div id="web" class="list"></div>
+  <details><summary>Añadir otra página</summary>
+    <form id="custom"><input name="name" maxlength="40" placeholder="Nombre" required><input name="url" maxlength="500" inputmode="url" autocapitalize="none" placeholder="ejemplo.com" required><button>Añadir</button></form>
+  </details>
+  <div id="installable"><h2>Programas para instalar</h2><div id="programs" class="list"></div></div>
+  <details id="found"><summary>Programas ya instalados en el equipo</summary><input id="filter" type="search" placeholder="Buscar"><div id="installed" class="list"></div></details>
+</section>
+
+<section id="widgets" hidden>
+  <h2>Mostrar en la TV</h2><div id="kinds" class="list"></div>
+  <h2>Ciudad del clima</h2><p id="city"></p>
+  <form id="search"><input name="q" maxlength="80" placeholder="Buscar ciudad" required><button>Buscar</button></form>
+  <div id="cities" class="list"></div>
+  <h2>Nota</h2>
+  <form id="note"><textarea name="note" maxlength="300" rows="3"></textarea><button>Guardar nota</button></form>
+  <h2>Fotos del widget</h2>
+  <label class="button">Añadir fotos<input id="photos" type="file" accept="image/*" multiple hidden></label>
+  <div id="thumbs"></div>
+</section>
+
+<section id="wall" hidden>
+  <h2>Foto de fondo</h2>
+  <img id="current" alt="Fondo actual">
+  <label class="button main">Elegir foto<input id="wallpaper" type="file" accept="image/*" hidden></label>
+</section>
+
+<section id="nets" hidden>
+  <p id="netmsg" class="card" hidden></p>
+  <p id="nowifi" class="card" hidden>Desde aquí no se puede cambiar el Wi-Fi de este equipo. Hazlo en los ajustes de su sistema.</p>
+  <div id="wifi">
+    <h2>Redes Wi-Fi</h2><div id="wifis" class="list"></div>
+    <button id="rescan">Buscar otra vez</button>
+    <form id="join" hidden><h2></h2><p>La TV cambiará de red. Conecta también el teléfono a esa red y escanea el código nuevo.</p><input name="password" type="password" minlength="8" maxlength="63" placeholder="Contraseña"><button class="main">Conectar</button></form>
+    <label class="row"><span>Crear una red propia si no hay conexión</span><input id="own" type="checkbox" role="switch"></label>
+  </div>
+</section>
+</main>
+
+<nav>
+  <button data-tab="control" aria-current="page">Control</button><button data-tab="apps">Apps</button><button data-tab="widgets">Widgets</button><button data-tab="wall">Fondo</button><button data-tab="nets">Redes</button>
+</nav>
+<script src="/page.js"></script>
+</body>
+</html>

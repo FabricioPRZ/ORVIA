@@ -1,8 +1,6 @@
 # Pendientes
 
 ## Funciones
-- Fondo personalizable con una imagen enviada desde el teléfono
-  (requiere ORVIA Remote; validar formato y tamaño).
 - ORVIA Studio y cambio de tema: bloqueado temporalmente en liquid-glass.
 
 ## Diseño (al final)
@@ -16,9 +14,11 @@
 ## Fase 4 aplazada, se hace antes la fase 5
 ## Plan actual (experiencia de TV)
 - [x] Inicio nuevo, remoto abierto sin aprobación y foto de fondo desde el teléfono.
-- [ ] Widgets personalizables (clima, fotos, notas).
-- [ ] Catálogo de apps (accesos web y Flatpak).
-- [ ] Redes Wi-Fi desde el teléfono, con red propia si no hay conexión.
+- [x] Widgets personalizables (clima, fotos, notas).
+- [x] Catálogo de apps (accesos web y Flatpak).
+- [x] Redes Wi-Fi desde el teléfono, con red propia si no hay conexión.
+- [x] Instaladores automáticos para Windows, Linux y Mac (ver INSTALAR.md).
+- [ ] Probar en la Toshiba: modo AP de su tarjeta, Netflix en Chrome y fluidez del cristal.
 - [ ] Arranque automático en la Toshiba.
 
 Decisión: el remoto no pide aprobación; cualquiera en la red local puede usarlo.

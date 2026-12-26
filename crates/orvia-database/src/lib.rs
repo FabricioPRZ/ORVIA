@@ -1,4 +1,5 @@
 mod display;
+mod home;
 mod recovery;
 mod startup;
 

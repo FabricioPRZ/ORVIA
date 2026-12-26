@@ -1,49 +1,51 @@
-use crate::{Context, same_origin};
+use crate::{Context, Input};
 use axum::{
     extract::{
         State,
         ws::{Message, WebSocket, WebSocketUpgrade},
     },
-    http::{HeaderMap, StatusCode},
-    response::{IntoResponse, Response},
+    response::Response,
 };
-use serde::{Deserialize, Serialize};
-use std::sync::Arc;
+use std::sync::{
+    Arc,
+    atomic::{AtomicUsize, Ordering},
+};
 
-#[derive(Debug, Clone, Copy, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Command {
-    Up,
-    Down,
-    Left,
-    Right,
-    Select,
-    Back,
-    Wallpaper,
+pub(crate) async fn upgrade(ws: WebSocketUpgrade, State(ctx): State<Context>) -> Response {
+    ws.max_message_size(4096).on_upgrade(move |socket| session(socket, ctx))
 }
 
-pub type Handler = Arc<dyn Fn(Command) + Send + Sync>;
+/// Cuenta el teléfono mientras dure su conexión.
+struct Phone(Arc<AtomicUsize>);
 
-pub(crate) async fn upgrade(
-    ws: WebSocketUpgrade,
-    headers: HeaderMap,
-    State(ctx): State<Context>,
-) -> Response {
-    if !same_origin(&headers, &ctx.host) {
-        return StatusCode::FORBIDDEN.into_response();
+impl Phone {
+    fn new(count: Arc<AtomicUsize>) -> Self {
+        count.fetch_add(1, Ordering::Relaxed);
+        Self(count)
     }
-    ws.max_message_size(256)
-        .on_upgrade(move |socket| session(socket, ctx))
+}
+
+impl Drop for Phone {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::Relaxed);
+    }
 }
 
 async fn session(mut socket: WebSocket, mut ctx: Context) {
+    let _phone = Phone::new(ctx.phones.clone());
+    let mut changes = ctx.tv.changes();
     loop {
         tokio::select! {
             _ = ctx.alive.changed() => break,
+            changed = changes.changed() => {
+                if changed.is_err() || socket.send(Message::text("changed")).await.is_err() {
+                    break;
+                }
+            }
             message = socket.recv() => match message {
                 Some(Ok(Message::Text(text))) => {
-                    if let Ok(command) = serde_json::from_str(text.as_str()) {
-                        (ctx.handler)(command);
+                    if let Ok(input) = serde_json::from_str::<Input>(text.as_str()) {
+                        ctx.tv.input(input);
                     }
                 }
                 Some(Ok(_)) => {}

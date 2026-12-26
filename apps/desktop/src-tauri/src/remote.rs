@@ -1,7 +1,8 @@
-use orvia_api::{Server, lan_ip};
+use crate::tv::SharedTv;
+use orvia_api::{Server, lan_ip, qr_svg};
 use serde::Serialize;
-use std::{fs, net::SocketAddr, path::PathBuf, sync::Arc};
-use tauri::{AppHandle, Emitter, Manager, State, async_runtime::Mutex, ipc::Response};
+use std::{net::SocketAddr, sync::Arc};
+use tauri::{State, async_runtime::Mutex};
 
 const PORT: u16 = 8787;
 
@@ -12,38 +13,49 @@ pub struct Remote(Mutex<Option<Server>>);
 pub struct Info {
     url: String,
     qr: Option<String>,
+    /// La red propia de ORVIA, si está emitiendo.
+    network: Option<OwnNetwork>,
 }
 
-fn wallpaper_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app.path().app_data_dir().map_err(|e| e.to_string())?;
-    Ok(dir.join("wallpaper.jpg"))
+#[derive(Serialize)]
+struct OwnNetwork {
+    ssid: String,
+    password: String,
+    qr: Option<String>,
+}
+
+impl Remote {
+    pub fn in_use(&self) -> bool {
+        self.0.blocking_lock().as_ref().is_some_and(|s| s.phones() > 0)
+    }
 }
 
 /// Arranca el control remoto y lo reinicia si cambia la IP (cambio de red).
 #[tauri::command]
-pub async fn remote_info(app: AppHandle, remote: State<'_, Remote>) -> Result<Info, String> {
+pub async fn remote_info(
+    tv: State<'_, SharedTv>,
+    remote: State<'_, Remote>,
+) -> Result<Info, String> {
+    let hotspot = tv.network.hotspot();
     let mut current = remote.0.lock().await;
-    let addr = SocketAddr::new(lan_ip().map_err(|e| e.to_string())?, PORT);
+    let ip = match &hotspot {
+        Some(h) => h.ip.into(),
+        None => lan_ip().map_err(|e| e.to_string())?,
+    };
+    let addr = SocketAddr::new(ip, PORT);
     if current.as_ref().is_none_or(|s| s.addr() != addr) {
         *current = None;
-        let path = wallpaper_path(&app)?;
-        let server = Server::start(
-            addr,
-            path,
-            Arc::new(move |command| {
-                let _ = app.emit("remote-command", command);
-            }),
-        )
-        .await
-        .map_err(|e| e.to_string())?;
-        *current = Some(server);
+        let server = Server::start(addr, Arc::new(tv.inner().clone())).await;
+        *current = Some(server.map_err(|e| e.to_string())?);
     }
     let server = current.as_ref().ok_or("control remoto apagado")?;
-    Ok(Info { url: server.url(), qr: server.qr_svg() })
-}
-
-/// Bytes vacíos si todavía no hay foto.
-#[tauri::command]
-pub fn wallpaper(app: AppHandle) -> Result<Response, String> {
-    Ok(Response::new(fs::read(wallpaper_path(&app)?).unwrap_or_default()))
+    Ok(Info {
+        qr: qr_svg(&server.url()),
+        url: server.url(),
+        network: hotspot.map(|h| OwnNetwork {
+            qr: qr_svg(&format!("WIFI:T:WPA;S:{};P:{};;", h.ssid, h.password)),
+            ssid: h.ssid,
+            password: h.password,
+        }),
+    })
 }

@@ -2137,11 +2137,9 @@ name = "orvia-api"
 version = "0.1.0"
 dependencies = [
  "axum",
- "getrandom 0.4.4",
  "qrcode",
  "serde",
  "serde_json",
- "sha2",
  "tokio",
 ]
 

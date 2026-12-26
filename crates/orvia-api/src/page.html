@@ -3,62 +3,47 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>ORVIA Remote</title>
+<style>
+body{font:1.1rem system-ui;text-align:center;padding:1.5rem;background:#101418;color:#fff}
+#pad{display:grid;grid-template-columns:repeat(3,1fr);gap:.6rem}
+button,label{font:inherit;color:#fff;background:#ffffff22;border:1px solid #ffffff44;border-radius:1rem;min-height:4.5rem}
+label{display:grid;place-content:center;margin-top:1.5rem}
+</style>
+<h1>ORVIA</h1>
+<div id="pad">
+<span></span><button data-c="up">▲</button><span></span>
+<button data-c="left">◀</button><button data-c="select">OK</button><button data-c="right">▶</button>
+<button data-c="back">Atrás</button><button data-c="down">▼</button>
+</div>
+<label>Cambiar fondo con una foto<input id="photo" type="file" accept="image/*" hidden></label>
+<p id="msg"></p>
+<script>
+const msg = (t) => (document.getElementById("msg").textContent = t);
+let ws;
+function connect() {
+  ws = new WebSocket(`ws://${location.host}/ws`);
+  ws.onopen = () => msg("Conectado");
+  ws.onclose = () => { msg("Reconectando…"); setTimeout(connect, 2000); };
+}
+connect();
+for (const b of document.querySelectorAll("[data-c]"))
+  b.onclick = () => ws.readyState === 1 && ws.send(JSON.stringify(b.dataset.c));
 
-<body style="font:1.1rem system-ui;text-align:center;padding:2rem">
-    <h1>ORVIA Remote</h1>
-    <p><input id="code" placeholder="Código" inputmode="numeric" maxlength="6"></p>
-    <p><input id="name" placeholder="Nombre del teléfono" maxlength="40"></p>
-    <button id="pair">Vincular</button>
-    <p id="msg"></p>
-    <div id="pad" hidden style="display:none;grid-template-columns:repeat(3,1fr);gap:.6rem">
-        <span></span><button data-c="up">▲</button><span></span>
-        <button data-c="left">◀</button><button data-c="select">OK</button><button data-c="right">▶</button>
-        <button data-c="back">Atrás</button><button data-c="down">▼</button>
-    </div>
-    <style>
-        #pad button {
-            min-height: 4.5rem;
-            font-size: 1.3rem;
-        }
-    </style>
-    <script>
-        const $ = (id) => document.getElementById(id);
-        $("code").value = location.hash.slice(1);
-        history.replaceState(null, "", "/");
-
-        async function wait(token) {
-            const r = await fetch("/status", { headers: { Authorization: "Bearer " + token } });
-            if (!r.ok) return ($("msg").textContent = "Solicitud rechazada");
-            if ((await r.json()).approved) {
-                token = t;
-                $("pad").style.display = "grid";
-                $("pad").hidden = false;
-                return connect();
-            } setTimeout(() => wait(token), 1000);
-        }
-
-        $("pair").onclick = async () => {
-            const r = await fetch("/pair", {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ code: $("code").value, name: $("name").value || "Teléfono" }),
-            });
-            if (!r.ok) return ($("msg").textContent = "Código incorrecto o caducado");
-            $("msg").textContent = "Acepta la solicitud en la PC…";
-            wait((await r.json()).token);
-        };
-        let ws, token;
-
-        function connect() {
-            ws = new WebSocket(`ws://${location.host}/ws`);
-            ws.onopen = () => { ws.send(token); $("msg").textContent = "Conectado ✔"; };
-            ws.onclose = () => ($("msg").textContent = "Desconectado. Toca un botón para reconectar");
-        }
-
-        for (const b of document.querySelectorAll("[data-c]")) {
-            b.onclick = () => {
-                if (ws.readyState === 1) ws.send(JSON.stringify(b.dataset.c));
-                else if (ws.readyState === 3) connect();
-            };
-        }
-    </script>
+document.getElementById("photo").onchange = async (e) => {
+  try {
+    const img = await createImageBitmap(e.target.files[0]);
+    const scale = Math.min(1, 1920 / Math.max(img.width, img.height));
+    const canvas = document.createElement("canvas");
+    canvas.width = img.width * scale;
+    canvas.height = img.height * scale;
+    canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+    msg("Enviando…");
+    const r = await fetch("/wallpaper", { method: "POST", body: blob });
+    msg(r.ok ? "Fondo actualizado" : "No se pudo cambiar el fondo");
+  } catch {
+    msg("No se pudo leer la foto");
+  }
+  e.target.value = "";
+};
+</script>

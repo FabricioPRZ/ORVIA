@@ -103,10 +103,8 @@ pub fn run() {
             set_theme,
             get_fullscreen,
             toggle_fullscreen,
-            remote::remote_status,
-            remote::toggle_remote,
-            remote::decide_pairing,
-            remote::new_pairing_code
+            remote::remote_info,
+            remote::wallpaper
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

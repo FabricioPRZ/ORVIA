@@ -1,64 +1,78 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import Home, { type Section } from "./Home";
 import { useSpatialNavigation } from "./useSpatialNavigation";
-import Remote from "./Remote";
+import { useRemoteCommands } from "./useRemoteCommands";
 import "./App.css";
 
-const toggleFullscreen = () => invoke<boolean>("toggle_fullscreen");
+type Remote = { url: string; qr: string | null };
 
 export default function App() {
-  const [version, setVersion] = useState("…");
-  const [section, setSection] = useState<Section | null>(null);
-  const [last, setLast] = useState<Section>("Películas");
-  const [tv, setTv] = useState(false);
+  const [now, setNow] = useState(new Date());
+  const [remote, setRemote] = useState<Remote | null>(null);
+  const [wallpaper, setWallpaper] = useState("");
+  const [version, setVersion] = useState("");
+  const [settings, setSettings] = useState(false);
   useSpatialNavigation();
 
-  const toggleTv = () => toggleFullscreen().then(setTv).catch(console.error);
+  const loadWallpaper = useCallback(() => {
+    invoke<ArrayBuffer>("wallpaper")
+      .then((bytes) => {
+        if (!bytes.byteLength) return;
+        const url = URL.createObjectURL(new Blob([bytes], { type: "image/jpeg" }));
+        setWallpaper((old) => { if (old) URL.revokeObjectURL(old); return url; });
+      })
+      .catch(console.error);
+  }, []);
+  useRemoteCommands(loadWallpaper);
 
   useEffect(() => {
-    invoke<{ version: string }>("app_info")
-      .then((i) => setVersion(i.version))
-      .catch(console.error);
-    invoke<boolean>("get_fullscreen").then(setTv).catch(console.error);
-  }, []);
+    loadWallpaper();
+    invoke<{ version: string }>("app_info").then((i) => setVersion(i.version)).catch(console.error);
+    const tick = () => {
+      setNow(new Date());
+      invoke<Remote>("remote_info").then(setRemote).catch(() => setRemote(null));
+    };
+    tick();
+    const id = setInterval(tick, 5000);
+    return () => clearInterval(id);
+  }, [loadWallpaper]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSection(null);
+      if (e.key === "Escape") setSettings(false);
       if (e.key === "F11" && !e.repeat) {
         e.preventDefault();
-        toggleFullscreen().then(setTv).catch(console.error);
+        invoke("toggle_fullscreen").catch(console.error);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  useEffect(() => {
-    document.documentElement.dataset.mode = tv ? "tv" : "desktop";
-  }, [tv]);
-
-  function open(next: Section) {
-    setLast(next);
-    setSection(next);
-  }
-
   return (
-    <main>
-      {section === null ? (
-        <Home last={last} onOpen={open} />
-      ) : (
-        <section>
-          <button autoFocus onClick={() => setSection(null)}>← Inicio</button>
-          <h2>{section}</h2>
-          <p>{section === "Ajustes" ? `Versión ${version}` : "Próximamente."}</p>
-          {section === "Ajustes" && (
-            <button aria-pressed={tv} onClick={toggleTv}>Modo TV (F11)</button>
-          )}
-          {section === "Ajustes" && <Remote />} 
+    <main style={wallpaper ? { backgroundImage: `url(${wallpaper})` } : undefined}>
+      <aside className="glass remote">
+        {remote?.qr && <img alt="QR del control remoto" src={`data:image/svg+xml;utf8,${encodeURIComponent(remote.qr)}`} />}
+        <div>
+          <strong>Control desde tu teléfono</strong>
+          <p>{remote?.url ?? "Sin red local"}</p>
+        </div>
+      </aside>
+      <aside className="glass clock">
+        <strong>{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</strong>
+        <p>{now.toLocaleDateString([], { weekday: "long", day: "numeric", month: "long" })}</p>
+      </aside>
+      {settings && (
+        <section className="glass panel">
+          <h2>Ajustes</h2>
+          <p>Versión {version}</p>
+          <button autoFocus onClick={() => setSettings(false)}>Cerrar</button>
         </section>
       )}
+      <nav className="glass dock">
+        <button autoFocus onClick={() => setSettings(true)}>Ajustes</button>
+        <button onClick={() => invoke("toggle_fullscreen").catch(console.error)}>Pantalla completa</button>
+      </nav>
     </main>
   );
 }

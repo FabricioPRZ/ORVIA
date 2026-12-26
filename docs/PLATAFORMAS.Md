@@ -9,9 +9,6 @@
 Equipo: ROG Strix G16 (Ryzen 9 8940HX, 16 GB, RTX 5060 + Radeon), dual boot.
 Las cifras de memoria usan métricas distintas y no son comparables.
 
-## Pendiente
-Arranque en frío, uso de GPU y hardware modesto.
-
 ## Línea base (v0.1.0, release, 1 min en reposo)
 - Memoria PSS total: 262,6 MB
 - CPU: ~0 %

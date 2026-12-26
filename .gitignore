@@ -1,0 +1,16 @@
+# Dependencias de JavaScript (npm install las recrea)
+node_modules/
+
+# Compilación de Rust (puede ocupar varios GB; cargo la recrea)
+target/
+
+# Salida de la compilación de la interfaz (Vite la recrea)
+dist/
+
+# Secretos: claves o contraseñas nunca deben subirse
+.env
+.env.*
+
+# Archivos de registro y basura del sistema
+*.log
+.DS_Store

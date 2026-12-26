@@ -1,51 +1,49 @@
-import { useState } from "react";
-import reactLogo from "./assets/react.svg";
+import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./App.css";
 
-function App() {
-  const [greetMsg, setGreetMsg] = useState("");
-  const [name, setName] = useState("");
+const THEMES = ["midnight", "minimal"] as const;
+type Theme = (typeof THEMES)[number];
+type AppInfo = { name: string; version: string };
 
-  async function greet() {
-    // Learn more about Tauri commands at https://tauri.app/develop/calling-rust/
-    setGreetMsg(await invoke("greet", { name }));
+export default function App() {
+  const [info, setInfo] = useState<AppInfo>();
+  const [theme, setTheme] = useState<Theme>("midnight");
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    invoke<AppInfo>("app_info").then(setInfo).catch((e) => setError(String(e)));
+    invoke<{ theme: Theme }>("get_preferences")
+      .then((p) => setTheme(p.theme))
+      .catch((e) => setError(String(e)));
+  }, []);
+
+  useEffect(() => {
+    document.documentElement.dataset.theme = theme;
+  }, [theme]);
+
+  async function changeTheme(next: Theme) {
+    try {
+      await invoke("set_theme", { theme: next });
+      setTheme(next);
+      setError("");
+    } catch (e) {
+      setError(String(e));
+    }
   }
 
   return (
-    <main className="container">
-      <h1>Welcome to Tauri + React</h1>
-
-      <div className="row">
-        <a href="https://vite.dev" target="_blank">
-          <img src="/vite.svg" className="logo vite" alt="Vite logo" />
-        </a>
-        <a href="https://tauri.app" target="_blank">
-          <img src="/tauri.svg" className="logo tauri" alt="Tauri logo" />
-        </a>
-        <a href="https://react.dev" target="_blank">
-          <img src={reactLogo} className="logo react" alt="React logo" />
-        </a>
+    <main>
+      <h1>{info?.name ?? "ORVIA"}</h1>
+      <p>Versión {info?.version ?? "…"}</p>
+      <div role="group" aria-label="Tema">
+        {THEMES.map((t) => (
+          <button key={t} aria-pressed={t === theme} onClick={() => changeTheme(t)}>
+            {t}
+          </button>
+        ))}
       </div>
-      <p>Click on the Tauri, Vite, and React logos to learn more.</p>
-
-      <form
-        className="row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          greet();
-        }}
-      >
-        <input
-          id="greet-input"
-          onChange={(e) => setName(e.currentTarget.value)}
-          placeholder="Enter a name..."
-        />
-        <button type="submit">Greet</button>
-      </form>
-      <p>{greetMsg}</p>
+      {error && <p role="alert">{error}</p>}
     </main>
   );
 }
-
-export default App;

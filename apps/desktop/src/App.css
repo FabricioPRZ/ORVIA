@@ -36,7 +36,7 @@ main {
 .clock { text-align: right; }
 .clock strong { font-size: 3rem; font-weight: 600; line-height: 1; }
 .clock p::first-letter { text-transform: uppercase; }
-.weather { display: flex; gap: 0.9rem; align-items: center; }
+.weather { max-width: 27rem; display: flex; gap: 0.9rem; align-items: center; }
 .weather svg { width: 2.4rem; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
 .weather strong { font-size: 2.2rem; font-weight: 600; }
 .note p {

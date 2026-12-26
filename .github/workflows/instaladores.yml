@@ -42,7 +42,7 @@ jobs:
         working-directory: apps/desktop
       - run: npm run build
         working-directory: apps/desktop
-      - run: cargo test --workspace --locked
+      - run: cargo test --workspace --locked --no-fail-fast
       - run: npx tauri build ${{ matrix.args }}
         working-directory: apps/desktop
         env:

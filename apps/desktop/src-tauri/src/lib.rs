@@ -1,4 +1,5 @@
 mod platform;
+mod remote;
 
 use orvia_core::{Platform, Preferences, Theme};
 use orvia_database::Database;
@@ -94,13 +95,18 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
+        .manage(remote::Remote::default())
         .setup(setup)
         .invoke_handler(tauri::generate_handler![
             app_info,
             get_preferences,
             set_theme,
             get_fullscreen,
-            toggle_fullscreen
+            toggle_fullscreen,
+            remote::remote_status,
+            remote::toggle_remote,
+            remote::decide_pairing,
+            remote::new_pairing_code
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

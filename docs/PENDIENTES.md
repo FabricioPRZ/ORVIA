@@ -12,3 +12,5 @@
 ## Validación y documentos
 - Pruebas e instalador en Windows (Fases 2 y 3).
 - Licencia y documentos de la Fase 0.
+
+## Fase 4 aplazada, se hace antes la fase 5

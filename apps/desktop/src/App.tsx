@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import Home, { type Section } from "./Home";
 import { useSpatialNavigation } from "./useSpatialNavigation";
+import Remote from "./Remote";
 import "./App.css";
 
 const toggleFullscreen = () => invoke<boolean>("toggle_fullscreen");
@@ -55,6 +56,7 @@ export default function App() {
           {section === "Ajustes" && (
             <button aria-pressed={tv} onClick={toggleTv}>Modo TV (F11)</button>
           )}
+          {section === "Ajustes" && <Remote />} 
         </section>
       )}
     </main>

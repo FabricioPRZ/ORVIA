@@ -1,13 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Ambient } from "./Ambient";
 import { Cinema } from "./Cinema";
 import { Dock } from "./Dock";
 import { RemoteCard } from "./RemoteCard";
+import { Roulette } from "./Roulette";
 import { Settings, Updating } from "./Settings";
 import { image, type RemoteInfo, type TvState } from "./tv";
 import { useAdaptiveGlass } from "./useAdaptiveGlass";
 import { useSpatialNavigation } from "./useSpatialNavigation";
-import { useChanged, useRemoteCommands, useSection } from "./useTvEvents";
+import { useChanged, useIdle, useRemoteCommands, useSection, useSpin } from "./useTvEvents";
 import { Widgets } from "./Widgets";
 import "./App.css";
 
@@ -20,6 +22,8 @@ export default function App() {
   const [panel, setPanel] = useState<"settings" | "cine" | null>(null);
   const [notice, setNotice] = useState("");
   const [updating, setUpdating] = useState("");
+  const [ambient, setAmbient] = useState(false);
+  const [options, setOptions] = useState<string[] | null>(null);
   useSpatialNavigation();
   useRemoteCommands();
   useAdaptiveGlass(wallpaper);
@@ -32,7 +36,15 @@ export default function App() {
   }, []);
   useChanged("state", loadState);
   useChanged("wallpaper", loadWallpaper);
-  useSection(useCallback((name: string) => { if (name === "cine") setPanel("cine"); }, []));
+  useSection(useCallback((name: string) => {
+    setOptions(null);
+    if (name === "cine") setPanel("cine");
+    if (name === "ambient") { setPanel(null); setAmbient(true); }
+  }, []));
+  useSpin(useCallback((next: string[]) => { setPanel(null); setOptions(next); }, []));
+  // Con una app delante no se vería, y sin red hace falta el código para conectarse
+  const free = !!tv && !tv.open && !panel && !options && !updating;
+  useIdle(free && (ambient || (tv.home.ambient && !!remote?.url && !remote.network)), ambient, 5, setAmbient);
 
   useEffect(() => {
     loadState();
@@ -57,6 +69,8 @@ export default function App() {
 
   const message = tv?.message;
   useEffect(() => { if (message) setNotice(message); }, [message]);
+  const ending = tv?.offIn != null && tv.offIn <= 60;
+  useEffect(() => { if (ending) setNotice("La TV se apagará en un minuto. Puedes cancelarlo desde el teléfono."); }, [ending]);
   useEffect(() => {
     if (!notice) return;
     const id = setTimeout(() => setNotice(""), 8000);
@@ -65,7 +79,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPanel(null);
+      if (e.key === "Escape") { setPanel(null); setOptions(null); }
       if (e.key === "F11" && !e.repeat) {
         e.preventDefault();
         invoke("toggle_fullscreen").catch(console.error);
@@ -87,13 +101,16 @@ export default function App() {
     invoke("install_update").catch((e) => { setUpdating(""); setNotice(String(e)); });
   };
 
+  const named = (name: string) => tv?.home.apps.find((a) => a.name === name);
+  const covered = !!panel || !!options;
+
   // Al cerrar un panel, el foco vuelve a la app desde la que se abrió
   const origin = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
   useEffect(() => {
-    if (!panel && wasOpen.current) (origin.current ?? document.querySelector<HTMLElement>(".dock .tile"))?.focus();
-    wasOpen.current = !!panel;
-  }, [panel]);
+    if (!covered && wasOpen.current) (origin.current ?? document.querySelector<HTMLElement>(".dock .tile"))?.focus();
+    wasOpen.current = covered;
+  }, [covered]);
   useEffect(() => {
     const remember = (e: FocusEvent) => {
       const target = e.target as HTMLElement;
@@ -106,17 +123,26 @@ export default function App() {
   if (updating) return <Updating version={updating} />;
 
   return (
-    <main className={panel === "cine" ? "dimmed" : ""} style={wallpaper ? { "--photo": `url(${wallpaper})` } as CSSProperties : undefined}>
-      {panel !== "cine" && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} message={tv?.message ?? null} />}
-      {tv && panel !== "cine" && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
+    <main className={panel === "cine" || options ? "dimmed" : ""} style={wallpaper ? { "--photo": `url(${wallpaper})` } as CSSProperties : undefined}>
+      {panel !== "cine" && !options && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} message={tv?.message ?? null} />}
+      {tv && panel !== "cine" && !options && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
       {tv && panel === "cine" && <Cinema catalog={tv.catalog} onOpen={open} />}
       {panel === "settings" && tv && (
         <Settings tv={tv} version={version} onUpdate={install} onError={setNotice} onClose={() => setPanel(null)} />
       )}
       {notice && <div className="glass notice" role="status">{notice}</div>}
-      {tv && panel !== "cine" && (
+      {tv && panel !== "cine" && !options && (
         <Dock apps={tv.home.apps} catalog={tv.catalog} inert={!!panel} onOpen={open} onSettings={() => setPanel("settings")} />
       )}
+      {options && (
+        <Roulette
+          options={options}
+          canOpen={(name) => !!named(name)}
+          onOpen={(name) => { const app = named(name); setOptions(null); if (app) open(app.id, app.name); }}
+          onClose={() => setOptions(null)}
+        />
+      )}
+      {ambient && tv && <Ambient now={now} music={tv.music} />}
     </main>
   );
 }

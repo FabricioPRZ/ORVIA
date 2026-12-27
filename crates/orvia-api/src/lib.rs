@@ -41,6 +41,13 @@ pub trait Tv: Send + Sync + 'static {
     fn save_home(&self, home: Home) -> Result<(), String>;
     fn launch(&self, id: &str) -> Result<(), String>;
     fn media(&self, action: Media);
+    /// Cambia al modo para iniciar sesión en la app abierta, o vuelve de él.
+    fn sign_in(&self, on: bool) -> Result<(), String>;
+    /// Apaga el equipo dentro de esos minutos; `None` lo cancela.
+    fn power_off(&self, minutes: Option<u32>) -> Result<(), String>;
+    /// Sortea una opción en la pantalla de la TV.
+    fn spin(&self, options: Vec<String>);
+    fn show_ambient(&self);
     /// Cierra la app de música que sigue sonando de fondo.
     fn close_music(&self);
     fn programs(&self) -> Vec<Program>;
@@ -118,6 +125,10 @@ impl Server {
             .route("/api/home", put(routes::save_home))
             .route("/api/launch", post(routes::launch))
             .route("/api/media", post(routes::media).delete(routes::close_music))
+            .route("/api/sign-in", post(routes::sign_in))
+            .route("/api/power", post(routes::power))
+            .route("/api/spin", post(routes::spin))
+            .route("/api/ambient", post(routes::ambient))
             .route("/api/wallpaper", post(images::choose))
             .route("/wallpapers", get(images::presets))
             .route("/wallpapers/{id}", get(images::preset))

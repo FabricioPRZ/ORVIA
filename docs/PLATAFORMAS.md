@@ -10,6 +10,7 @@
 | Abrir programas instalados | Sí | Sí | Sí |
 | Manejar programas con el teléfono | Con el `.deb` o `.rpm` | Sí | Con permiso de Accesibilidad |
 | Cerrar programas desde el teléfono | Sí | No: vuelve a ORVIA | Sí |
+| Apagar desde el teléfono | Sí | Sí | Sí, la primera vez pide permiso |
 | Instalar programas desde el teléfono | Con Flatpak | No | No |
 | Cambiar el Wi-Fi y crear una red propia | Con NetworkManager | No | No |
 | Instalar Brave si falta | Con `install.sh` | Con el `.exe` | No |
@@ -18,7 +19,7 @@
 
 La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 
-## Qué se ha probado (v0.6.0)
+## Qué se ha probado (v0.7.0)
 
 | | Estado |
 |---|---|
@@ -28,6 +29,8 @@ La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 | Actualizar desde Ajustes | Probada con un servicio simulado; la actualización con apt, con la versión publicada |
 | `orvia-tv` | Archivos y ajustes comprobados. Activado en una Toshiba con Debian 13, XFCE y LightDM. Con GDM, la pantalla quedó en negro en una máquina virtual y falta averiguar la causa |
 | Brave preparado en segundo plano | Probado con el gestor de ventanas de XFCE, en X11 |
+| Puntero con zoom y pantalla escalada | Medido con Brave 1.101 a 80, 100 y 125 %, y escalas 1, 1,25 y 1,5 |
+| Modo para iniciar sesión | Probado en Linux con una página de prueba; falta con Google |
 | Netflix, Spotify y otras con cuenta | Sin probar de forma sistemática |
 | Cambio de Wi-Fi y red propia | Probados con una red simulada; falta una tarjeta real |
 | Uso diario en Windows y macOS | Sin probar |

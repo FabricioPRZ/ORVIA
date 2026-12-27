@@ -34,6 +34,12 @@ navegador a pantalla completa con perfil propio. ORVIA lo maneja con el protocol
 escucha en el propio equipo. El cursor lo dibuja el navegador, no la página, para que se vea sobre
 cualquier video. Si una página se cae o se traba, se recupera sola.
 
+**Puntero.** El ratón se envía en la unidad de la página y la flecha se dibuja con `Overlay.highlightQuad`,
+que ignora el zoom y aplica dos veces la escala de la pantalla. `Page::cursor` lo compensa.
+
+**Inicio de sesión.** Google rechaza los navegadores con DevTools abierto. `Session::open_to_sign_in` abre el
+mismo perfil sin él y se maneja con ratón y teclado virtuales; al terminar se vuelve a abrir como siempre.
+
 **Programas.** Reciben ratón y teclado virtuales: `uinput` en Linux y `enigo` en Windows y macOS.
 
 **Música.** Usa otro perfil del navegador, que se minimiza al volver al inicio. Un script lee lo que
@@ -65,6 +71,10 @@ En `http://<dirección de la TV>:8787`:
 | `/api/launch` | POST | Abre una app: `{"id"}` |
 | `/api/media` | POST, DELETE | Controla la música: `{"action"}`; o la cierra |
 | `/api/wallpaper` | POST | Elige un fondo incluido: `{"id"}` |
+| `/api/sign-in` | POST | Entra en el modo para iniciar sesión o sale de él: `{"on"}` |
+| `/api/power` | POST | Apaga el equipo dentro de `{"minutes"}`; `null` lo cancela |
+| `/api/spin` | POST | Sortea una opción en la TV: `{"options"}` |
+| `/api/ambient` | POST | Muestra el modo ambiente |
 | `/api/programs` | GET | Programas instalados |
 | `/api/install` | POST | Instala un programa del catálogo: `{"id"}` |
 | `/api/networks` | GET, POST | Lista las redes; o cambia: `{"ssid", "password"}` |
@@ -77,7 +87,7 @@ Las imágenes pueden pesar hasta 8 MB. Las órdenes de `/ws` son los valores de 
 
 ## Seguridad y privacidad
 
-El control está abierto a propósito: **cualquiera en la red local puede usar la TV**. A cambio, se
+El control está abierto a propósito: **cualquiera en la red local puede usar la TV, y también apagarla**. A cambio, se
 limita lo que se puede pedir:
 
 - El servidor escucha solo en la dirección local de la TV y rechaza peticiones hechas desde otras

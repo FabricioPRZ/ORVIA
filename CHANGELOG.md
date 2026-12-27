@@ -1,5 +1,14 @@
 # Cambios
 
+## 0.7.0 — 2026-12-26
+- El puntero se dibuja justo donde hace clic, también con zoom o con la pantalla escalada.
+- Modo para iniciar sesión: Google ya no rechaza el navegador al entrar en YouTube y otras cuentas.
+- Las fotos se encuadran en el teléfono, arrastrando y ampliando, antes de enviarlas a la TV.
+- Modo ambiente: fotos y hora a pantalla completa tras 5 minutos sin usar el inicio.
+- Ruleta para decidir qué ver.
+- Apagar la TV desde el teléfono, ahora o dentro de un rato.
+- El teclado del teléfono escribe todos los símbolos también en los programas que no son web.
+
 ## 0.6.0 — 2026-12-26
 - La pantalla de inicio pide mucho menos al equipo: el cristal usa una foto ya desenfocada.
 - En Linux con X11, Brave queda listo en segundo plano y las apps web abren casi al instante.

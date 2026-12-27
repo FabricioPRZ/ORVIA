@@ -190,6 +190,31 @@ $("type").onsubmit = (e) => {
   track.onpointercancel = end;
 }
 
+const signIn = (on) => attempt(async () => {
+  say(on ? "Preparando el inicio de sesión…" : "Guardando tu sesión…");
+  await api("/api/sign-in", "POST", { on });
+  scrollTo({ top: 0, behavior: "smooth" });
+});
+$("signin").onclick = document.querySelector("[data-signin]").onclick = signIn(true);
+$("signed").onclick = signIn(false);
+
+$("spin").options.oninput = (e) => { e.target.dataset.own = "1"; };
+$("spin").onsubmit = (e) => {
+  e.preventDefault();
+  const options = e.target.options.value.split("\n").map((o) => o.trim()).filter(Boolean);
+  attempt(async () => { await api("/api/spin", "POST", { options }); say("Mira la TV"); })();
+};
+
+const powerOff = (minutes) => api("/api/power", "POST", { minutes });
+for (const b of document.querySelectorAll("[data-off]"))
+  b.onclick = attempt(async () => {
+    const minutes = Number(b.dataset.off);
+    if (!minutes && !confirm("¿Apagar la TV ahora? Tendrás que encenderla en el propio equipo.")) return;
+    if (!minutes) say("Apagando la TV…");
+    await powerOff(minutes);
+  });
+$("keep").onclick = attempt(() => powerOff(null));
+
 // ── Dibujar el estado ───────────────────────────────────────────────────────
 
 const iconOf = (app) =>
@@ -210,7 +235,20 @@ function render() {
   if (open) $("open").firstElementChild.replaceChildren(el("b", {}, open.name), el("small", {}, open.controllable
     ? (open.music ? "Inicio la deja sonando de fondo" : "Abierta en la TV")
     : "Falta un permiso en el equipo para manejarla: instala ORVIA con el paquete .deb"));
-  $("open").lastElementChild.textContent = open?.music ? "Inicio" : "Cerrar";
+  $("close").textContent = open?.music ? "Inicio" : "Cerrar";
+  $("signin").hidden = !open?.web;
+  $("google").hidden = !tv.google;
+  $("signing").hidden = !open?.signingIn;
+  $("ending").hidden = tv.offIn == null;
+  $("off").hidden = tv.offIn != null;
+  if (tv.offIn != null) {
+    const at = new Date(Date.now() + tv.offIn * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+    $("ending").firstElementChild.textContent = `La TV se apagará a las ${at}`;
+  }
+  // Las opciones de partida son las apps, hasta que alguien escribe las suyas
+  const { options } = $("spin");
+  if (!options.dataset.own && document.activeElement !== options)
+    options.value = home.apps.filter((a) => !a.target.section).slice(0, 8).map((a) => a.name).join("\n");
   $("blocked").hidden = !tv.blocked;
   if (tv.blocked) $("blocked").firstElementChild.lastChild.textContent = tv.blocked;
   $("track").firstElementChild.textContent = open
@@ -231,7 +269,7 @@ function render() {
   $("launch").replaceChildren(...home.apps.map((app) =>
     el("button", {
       type: "button",
-      onclick: attempt(async () => { say(`Abriendo ${app.name}…`); await api("/api/launch", "POST", { id: app.id }); }),
+      onclick: attempt(async () => { say(`Abriendo ${app.name}…`); await api("/api/launch", "POST", { id: app.id }); scrollTo({ top: 0, behavior: "smooth" }); }),
     }, icon(iconOf(app)), app.name)));
 
   const { browser } = tv;
@@ -266,6 +304,7 @@ function render() {
 
   $("own").checked = home.own_network;
   $("ads").checked = home.block_ads;
+  $("ambient").checked = home.ambient;
   $("nowifi").hidden = tv.wifi;
   $("wifi").hidden = !tv.wifi;
   $("netmsg").hidden = !tv.message;
@@ -446,24 +485,86 @@ $("countdown").onsubmit = (e) => {
   attempt(async () => { await edit((h) => { h.countdown = { name: name.trim(), date }; }); say("Fecha guardada"); })();
 };
 
-/** Reduce la foto en el teléfono: la TV recibe siempre un JPEG de tamaño razonable. */
-async function shrink(file, max) {
+/** Deja encuadrar la foto con los dedos y devuelve un JPEG con lo que se ve en el marco, como mucho
+    de `max` píxeles de ancho; `null` si se descarta. */
+async function frame(file, { ratio, max, title, screen }) {
   const img = await createImageBitmap(file).catch(() => { throw new Error("No se pudo leer la foto"); });
-  const scale = Math.min(1, max / Math.max(img.width, img.height));
-  const canvas = el("canvas", { width: Math.round(img.width * scale), height: Math.round(img.height * scale) });
-  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
-  return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+  const dialog = $("crop"), box = $("frame"), canvas = box.querySelector("canvas"), zoom = $("zoom");
+  $("cropname").textContent = title;
+  box.style.aspectRatio = ratio;
+  // Silueta de lo que habrá encima en la TV
+  for (const old of box.querySelectorAll(".over")) old.remove();
+  if (screen) {
+    const over = el("div", { className: "over", inert: true });
+    over.append(...[...$("stage").children].map((n) => Object.assign(n.cloneNode(true), { id: "" })));
+    box.append(over);
+  }
+  dialog.showModal();
+
+  // Parte de la foto que se ve: centro, en píxeles de la foto, y ancho
+  const widest = Math.min(img.width, img.height * ratio), NEAR = 5;
+  const view = { x: img.width / 2, y: img.height / 2, width: widest };
+  const draw = (target) => {
+    const height = view.width / ratio;
+    target.getContext("2d").drawImage(img, view.x - view.width / 2, view.y - height / 2, view.width, height,
+      0, 0, target.width, target.height);
+  };
+  const update = () => {
+    view.width = Math.min(widest, Math.max(widest / NEAR, view.width));
+    const w = view.width / 2, h = w / ratio;
+    view.x = Math.min(img.width - w, Math.max(w, view.x));
+    view.y = Math.min(img.height - h, Math.max(h, view.y));
+    zoom.value = Math.log(widest / view.width) / Math.log(NEAR);
+    draw(canvas);
+  };
+  canvas.width = Math.round(box.clientWidth * Math.min(2, devicePixelRatio));
+  canvas.height = Math.round(canvas.width / ratio);
+  update();
+
+  zoom.oninput = () => { view.width = widest / NEAR ** zoom.value; update(); };
+  const fingers = new Map();
+  const spread = () => { const [a, b] = [...fingers.values()]; return b ? Math.hypot(a[0] - b[0], a[1] - b[1]) : 0; };
+  box.onpointerdown = (e) => { box.setPointerCapture(e.pointerId); fingers.set(e.pointerId, [e.clientX, e.clientY]); };
+  box.onpointermove = (e) => {
+    const last = fingers.get(e.pointerId);
+    if (!last) return;
+    const before = spread(), pixel = view.width / box.clientWidth / fingers.size;
+    fingers.set(e.pointerId, [e.clientX, e.clientY]);
+    view.x -= (e.clientX - last[0]) * pixel;
+    view.y -= (e.clientY - last[1]) * pixel;
+    if (before && spread()) view.width *= before / spread();
+    update();
+  };
+  box.onpointerup = box.onpointercancel = (e) => { fingers.delete(e.pointerId); };
+  box.onwheel = (e) => { e.preventDefault(); view.width *= 1 + Math.sign(e.deltaY) * 0.08; update(); };
+
+  const use = await new Promise((done) => {
+    $("use").onclick = () => done(true);
+    $("skip").onclick = () => done(false);
+    dialog.oncancel = () => done(false);
+  });
+  dialog.close();
+  if (!use) return null;
+  const width = Math.round(Math.min(max, view.width));
+  const result = el("canvas", { width, height: Math.round(width / ratio) });
+  draw(result);
+  return new Promise((done) => result.toBlob(done, "image/jpeg", 0.87));
 }
 
 $("photos").onchange = attempt(async (e) => {
   const files = [...e.target.files];
   e.target.value = "";
+  let added = 0;
   for (const [i, file] of files.entries()) {
-    say(`Enviando ${i + 1} de ${files.length}…`);
-    await api("/photos", "POST", await shrink(file, 1280));
+    const count = files.length > 1 ? `Foto ${i + 1} de ${files.length}. ` : "";
+    const photo = await frame(file, { ratio: 16 / 9, max: 1920, title: `${count}Arrastra para centrarla y pellizca para ampliarla` });
+    if (!photo) continue;
+    say("Enviando…");
+    await api("/photos", "POST", photo);
+    added++;
   }
   await loadPhotos();
-  say("Fotos añadidas");
+  if (added) say(added > 1 ? "Fotos añadidas" : "Foto añadida");
 });
 
 async function loadPhotos() {
@@ -500,8 +601,10 @@ $("wallpaper").onchange = attempt(async (e) => {
   const file = e.target.files[0];
   e.target.value = "";
   if (!file) return;
+  const photo = await frame(file, { ratio: 16 / 9, max: 2560, screen: true, title: "Arrastra la foto para centrarla y pellizca para ampliarla" });
+  if (!photo) return;
   say("Enviando…");
-  await api("/wallpaper", "POST", await shrink(file, 2560));
+  await api("/wallpaper", "POST", photo);
   showPhoto();
   say("Fondo actualizado");
 });
@@ -542,6 +645,8 @@ $("join").onsubmit = (e) => {
   })();
 };
 $("ads").onchange = attempt((e) => { const on = e.target.checked; return edit((h) => { h.block_ads = on; }); });
+$("ambient").onchange = attempt((e) => { const on = e.target.checked; return edit((h) => { h.ambient = on; }); });
+$("ambientnow").onclick = attempt(() => api("/api/ambient", "POST"));
 $("own").onchange = attempt((e) => { const on = e.target.checked; return edit((h) => { h.own_network = on; }); });
 
 connect();

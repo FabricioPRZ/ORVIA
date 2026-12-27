@@ -168,6 +168,60 @@ mod device {
                 Layout::Latam => (16, Some(ALTGR)),
             },
             '#' => (4, Some(if layout == Layout::Spain { ALTGR } else { SHIFT })),
+            '$' => (5, Some(SHIFT)),
+            '%' => (6, Some(SHIFT)),
+            '"' => (if us { 40 } else { 3 }, Some(SHIFT)),
+            '(' => (if us { 10 } else { 9 }, Some(SHIFT)),
+            ')' => (if us { 11 } else { 10 }, Some(SHIFT)),
+            '*' => (if us { 9 } else { 27 }, Some(SHIFT)),
+            '<' if us => (51, Some(SHIFT)),
+            '<' => (86, None),
+            '>' => (if us { 52 } else { 86 }, Some(SHIFT)),
+            '[' => match layout {
+                Layout::Us => (26, None),
+                Layout::Spain => (26, Some(ALTGR)),
+                Layout::Latam => (40, Some(SHIFT)),
+            },
+            ']' => match layout {
+                Layout::Us => (27, None),
+                Layout::Spain => (27, Some(ALTGR)),
+                Layout::Latam => (43, Some(SHIFT)),
+            },
+            '{' => match layout {
+                Layout::Us => (26, Some(SHIFT)),
+                Layout::Spain => (40, Some(ALTGR)),
+                Layout::Latam => (40, None),
+            },
+            '}' => match layout {
+                Layout::Us => (27, Some(SHIFT)),
+                Layout::Spain => (43, Some(ALTGR)),
+                Layout::Latam => (43, None),
+            },
+            '\\' => match layout {
+                Layout::Us => (43, None),
+                Layout::Spain => (41, Some(ALTGR)),
+                Layout::Latam => (12, Some(ALTGR)),
+            },
+            '|' => match layout {
+                Layout::Us => (43, Some(SHIFT)),
+                Layout::Spain => (2, Some(ALTGR)),
+                Layout::Latam => (41, None),
+            },
+            '~' => match layout {
+                Layout::Us => (41, Some(SHIFT)),
+                Layout::Spain => (5, Some(ALTGR)),
+                Layout::Latam => (27, Some(ALTGR)),
+            },
+            '^' => match layout {
+                Layout::Us => (7, Some(SHIFT)),
+                Layout::Spain => (26, Some(SHIFT)),
+                Layout::Latam => (40, Some(ALTGR)),
+            },
+            '`' => match layout {
+                Layout::Us => (41, None),
+                Layout::Spain => (26, None),
+                Layout::Latam => (43, Some(ALTGR)),
+            },
             '-' => (if us { 12 } else { 53 }, None),
             '_' => (if us { 12 } else { 53 }, Some(SHIFT)),
             '/' if us => (53, None),
@@ -267,8 +321,13 @@ mod device {
                     }
                 }
                 Input::Text(text) => {
-                    for (key, modifier) in text.chars().filter_map(|c| keys(c, self.layout)).collect::<Vec<_>>() {
+                    for c in text.chars() {
+                        let Some((key, modifier)) = keys(c, self.layout) else { continue };
                         self.tap(key, modifier);
+                        // En español son teclas muertas: no se escriben hasta pulsar espacio
+                        if matches!(c, '^' | '`') && self.layout != Layout::Us {
+                            self.tap(57, None);
+                        }
                     }
                 }
                 _ => {}
@@ -343,6 +402,12 @@ mod tests {
         assert_eq!(keys('@', Layout::Latam), Some((16, Some(100))));
         assert_eq!(keys('@', Layout::Us), Some((3, Some(42))));
         assert_eq!(keys('漢', Layout::Us), None);
+        // Una contraseña no puede perder caracteres por el camino
+        for layout in [Layout::Us, Layout::Spain, Layout::Latam] {
+            for c in ' '..='~' {
+                assert!(keys(c, layout).is_some(), "{c} en {layout:?}");
+            }
+        }
         assert_eq!(step(f64::NAN, 5.0), 0);
         assert_eq!(step(-99.0, 5.0), -5);
     }

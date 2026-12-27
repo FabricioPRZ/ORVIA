@@ -30,6 +30,14 @@ impl Tv for Fake {
         Ok(())
     }
     fn media(&self, _: Media) {}
+    fn sign_in(&self, _: bool) -> Result<(), String> {
+        Ok(())
+    }
+    fn power_off(&self, _: Option<u32>) -> Result<(), String> {
+        Ok(())
+    }
+    fn spin(&self, _: Vec<String>) {}
+    fn show_ambient(&self) {}
     fn close_music(&self) {}
     fn programs(&self) -> Vec<Program> {
         vec![]
@@ -105,6 +113,19 @@ async fn validates_home_and_manages_photos() {
     let good = br#"{"apps":[],"widgets":["clock","photos"],"note":"hola"}"#;
     assert!(send(&server, "PUT /api/home", &host, &own, good).await.contains("204"));
     assert_eq!(fake.saved.lock().unwrap().as_ref().unwrap().note, "hola");
+
+    for (path, body, status) in [
+        ("/api/spin", r#"{"options":["Coco","Up"]}"#, "204"),
+        ("/api/spin", r#"{"options":["Coco"]}"#, "422"),
+        ("/api/power", r#"{"minutes":30}"#, "204"),
+        ("/api/power", r#"{"minutes":null}"#, "204"),
+        ("/api/power", r#"{"minutes":9999}"#, "422"),
+        ("/api/sign-in", r#"{"on":true}"#, "204"),
+    ] {
+        let line = format!("POST {path}");
+        assert!(send(&server, &line, &host, &own, body.as_bytes()).await.contains(status), "{path} {body}");
+        assert!(send(&server, &line, &host, "Content-Type: application/json\r\n", body.as_bytes()).await.contains("403"));
+    }
 
     let choose = "POST /api/wallpaper";
     assert!(send(&server, choose, &host, &own, br#"{"id":"../x"}"#).await.contains("404"));

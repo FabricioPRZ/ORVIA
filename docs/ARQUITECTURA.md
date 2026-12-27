@@ -39,6 +39,11 @@ cualquier video. Si una página se cae o se traba, se recupera sola.
 **Música.** Usa otro perfil del navegador, que se minimiza al volver al inicio. Un script lee lo que
 suena con la API Media Session y maneja la pausa.
 
+**Rendimiento.** El cristal no usa `backdrop-filter`: `useAdaptiveGlass` desenfoca la foto una vez y
+cada panel muestra su trozo. En Linux con X11 y más de 1,5 GB libres, al cerrar una app web su navegador
+se queda minimizado y vacío para la siguiente; el primero se prepara 8 segundos después de arrancar. Si
+quedan menos de 600 MB libres, se cierra.
+
 **Anuncios.** `scripts/adblock.mjs` convierte las listas de AdGuard en una extensión que se copia al
 perfil. Además, ORVIA cierra las ventanas que abre una página si son de otro sitio.
 

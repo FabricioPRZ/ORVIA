@@ -18,13 +18,16 @@
 
 La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 
-## Qué se ha probado (v0.4.0)
+## Qué se ha probado (v0.6.0)
 
 | | Estado |
 |---|---|
 | Pruebas e instaladores | Pasan en GitHub en los tres sistemas |
 | `install.sh` y actualización con apt | Probados en Ubuntu, con la descarga real de Brave |
 | Control, cursor, ventanas bloqueadas y recuperación | Probados en Linux con Brave 1.101 y páginas de prueba |
+| Actualizar desde Ajustes | Probada con un servicio simulado; la actualización con apt, con la versión publicada |
+| `orvia-tv` | Archivos y ajustes comprobados. Activado en una Toshiba con Debian 13, XFCE y LightDM. Con GDM, la pantalla quedó en negro en una máquina virtual y falta averiguar la causa |
+| Brave preparado en segundo plano | Probado con el gestor de ventanas de XFCE, en X11 |
 | Netflix, Spotify y otras con cuenta | Sin probar de forma sistemática |
 | Cambio de Wi-Fi y red propia | Probados con una red simulada; falta una tarjeta real |
 | Uso diario en Windows y macOS | Sin probar |

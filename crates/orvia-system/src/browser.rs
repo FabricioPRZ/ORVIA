@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use std::{
     fs, io,
     path::{Path, PathBuf},
-    sync::{Arc, Mutex},
+    sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
     time::{Duration, Instant},
 };
 use tokio::{sync::mpsc, time::timeout};
@@ -63,6 +63,10 @@ enum Order {
     Media(Media),
     /// Minimiza la ventana sin parar la música, o la devuelve a pantalla completa.
     Hide(bool),
+    /// Deja el navegador minimizado y sin página, listo para la siguiente app.
+    Park,
+    /// Abre otra dirección en un navegador ya abierto.
+    Open(String),
     Quit,
 }
 
@@ -85,6 +89,9 @@ pub struct Session {
     orders: Option<mpsc::UnboundedSender<Order>>,
     playing: Arc<Mutex<Option<Playing>>>,
     blocked: Blocked,
+    block_ads: bool,
+    /// Aparcado y ya minimizado.
+    resting: Arc<AtomicBool>,
 }
 
 /// Última ventana bloqueada y cuándo.
@@ -251,6 +258,27 @@ fn forget_tabs(profile: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Memoria libre en MB; `None` si no se sabe.
+fn free_memory() -> Option<u64> {
+    let info = fs::read_to_string("/proc/meminfo").ok()?;
+    let line = info.lines().find_map(|l| l.strip_prefix("MemAvailable:"))?;
+    Some(line.trim().trim_end_matches(" kB").parse::<u64>().ok()? / 1024)
+}
+
+/// Vale la pena dejar el navegador abierto entre apps. Wayland no deja recuperar una ventana
+/// minimizada, y en Windows y macOS está sin probar.
+pub fn can_park() -> bool {
+    cfg!(target_os = "linux")
+        && std::env::var_os("DISPLAY").is_some()
+        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+        && free_memory().is_some_and(|mb| mb > 1500)
+}
+
+/// El equipo necesita la memoria del navegador aparcado.
+pub fn short_of_memory() -> bool {
+    free_memory().is_some_and(|mb| mb < 600)
+}
+
 /// Copia la extensión al perfil si cambió. El manifiesto va al final: marca la copia completa.
 fn install_adblock(source: &Path, profile: &Path) -> io::Result<PathBuf> {
     let dir = profile.join("orvia-adblock");
@@ -342,13 +370,15 @@ impl Session {
         let shared = playing.clone();
         let blocked = Blocked::default();
         let popups = blocked.clone();
+        let resting = Arc::new(AtomicBool::new(false));
+        let rested = resting.clone();
         let orders = browser.chromium.then(|| {
             let (tx, mut rx) = mpsc::unbounded_channel();
             tokio::spawn(async move {
                 let music = music.then_some(shared);
                 // Si la conexión se corta con el navegador abierto, se recupera el control
                 loop {
-                    match drive(&port_file, &mut rx, music.as_ref(), &popups, block_ads).await {
+                    match drive(&port_file, &mut rx, music.as_ref(), &popups, block_ads, &rested).await {
                         Ok(()) => break,
                         Err(e) => tracing::warn!("control del navegador: {e}"),
                     }
@@ -360,7 +390,7 @@ impl Session {
             });
             tx
         });
-        Ok(Self { running, orders, playing, blocked })
+        Ok(Self { running, orders, playing, blocked, block_ads, resting })
     }
 
     /// Falso si el navegador no usa DevTools (Firefox): se maneja como un programa.
@@ -380,6 +410,23 @@ impl Session {
 
     pub fn media(&self, action: Media) {
         self.order(Order::Media(action));
+    }
+
+    pub fn blocks_ads(&self) -> bool {
+        self.block_ads
+    }
+
+    /// Cierra la página y deja el navegador listo para [`Session::open_url`].
+    pub fn park(&self) {
+        self.order(Order::Park);
+    }
+
+    pub fn is_resting(&self) -> bool {
+        self.resting.load(Ordering::Relaxed)
+    }
+
+    pub fn open_url(&self, url: &str) {
+        self.order(Order::Open(url.into()));
     }
 
     pub fn hide(&self, hidden: bool) {
@@ -469,6 +516,8 @@ const EMPTY: Duration = Duration::from_secs(8);
 /// Tiempo sin responder para dar por trabada la página que se está usando.
 const HUNG: Duration = Duration::from_secs(20);
 const BLANK: &str = "data:text/html,";
+/// Página del navegador aparcado: negra, por si llega a verse.
+pub const PARKED: &str = "data:text/html,<style>html{background:%23000}</style>";
 
 struct Page {
     size: (f64, f64),
@@ -541,6 +590,8 @@ struct Tab {
     url: String,
     /// La abrió otra página y aún no se sabe si es un anuncio, desde este momento.
     suspect: Option<Instant>,
+    /// Ventana que la contiene.
+    window: Option<Value>,
 }
 
 /// La que se ve; si hay varias, la última en abrirse.
@@ -635,6 +686,17 @@ where
         Ok(self.id)
     }
 
+    /// Cambia el estado de la ventana. DevTools exige pasar por «normal» entre los demás.
+    async fn window(&mut self, tab: &Tab, state: &str) -> Result<(), Error> {
+        if let Some(id) = &tab.window {
+            for state in ["normal", state] {
+                let params = json!({ "windowId": id, "bounds": { "windowState": state } });
+                self.call(None, "Browser.setWindowBounds", params).await?;
+            }
+        }
+        Ok(())
+    }
+
     /// Mueve el puntero lo acumulado. Devuelve la llamada que avisa de que ya se dibujó.
     async fn moves(
         &mut self, tab: Option<&str>, page: &mut Page, pending: &mut (f64, f64),
@@ -658,6 +720,7 @@ async fn drive(
     music: Option<&Arc<Mutex<Option<Playing>>>>,
     blocked: &Blocked,
     block_ads: bool,
+    resting: &AtomicBool,
 ) -> Result<(), Error> {
     let url = endpoint(port_file).await?;
     let (socket, _) = timeout(Duration::from_secs(10), connect_async(url)).await??;
@@ -680,8 +743,15 @@ async fn drive(
     // Un movimiento a la vez: los que llegan mientras tanto se suman, sin formar cola
     let (mut moving, mut pending) = (None, (0.0, 0.0));
     let mut page = Page { size: (1280.0, 720.0), at: (640.0, 360.0) };
-    let mut window = None;
-    let (mut ask_window, mut ask_media, mut ask_size) = (0, 0, 0);
+    // Preguntas por la ventana de cada pestaña: id de la llamada y pestaña
+    let mut ask_windows: Vec<(u64, String)> = Vec::new();
+    let (mut ask_media, mut ask_size) = (0, 0);
+    // Aparcado, y a la espera de borrar del historial la app anterior
+    let (mut parked, mut fresh) = (false, false);
+    // El gestor de ventanas puede perder la orden de pantalla completa si aún está recuperando la
+    // ventana: se comprueba hasta que la cumple. Pregunta en curso y desde cuándo se insiste
+    let mut enlarge: Option<(u64, Instant)> = None;
+    let mut check = tokio::time::interval(Duration::from_millis(150));
     let mut clock = tokio::time::interval(Duration::from_millis(500));
     loop {
         tokio::select! {
@@ -746,19 +816,59 @@ async fn drive(
                         let params = json!({ "expression": expression, "userGesture": true });
                         link.call(tab, "Runtime.evaluate", params).await?;
                     }
-                    Order::Hide(hidden) => if let Some(id) = &window {
-                        // DevTools exige pasar por «normal» entre los demás estados
-                        for state in ["normal", if hidden { "minimized" } else { "fullscreen" }] {
-                            let params = json!({ "windowId": id, "bounds": { "windowState": state } });
-                            link.call(tab, "Browser.setWindowBounds", params).await?;
-                        }
+                    Order::Hide(hidden) => if let Some(tab) = tabs.iter().find(|t| Some(t.session.as_str()) == tab) {
+                        link.window(tab, if hidden { "minimized" } else { "fullscreen" }).await?;
+                        enlarge = None;
                         if !hidden {
-                            link.call(tab, "Page.bringToFront", json!({})).await?;
+                            link.call(Some(&tab.session), "Page.bringToFront", json!({})).await?;
+                            enlarge = Some((0, Instant::now()));
+                        }
+                    }
+                    Order::Park | Order::Open(_) => {
+                        // Se conserva la primera pestaña; las que abrió la página se cierran
+                        for tab in tabs.drain(1..) {
+                            link.call(None, "Target.closeTarget", json!({ "targetId": tab.target })).await?;
+                        }
+                        let tab = &mut tabs[0];
+                        tab.suspect = None;
+                        (dialog, revive, moved, pending) = (None, None, None, (0.0, 0.0));
+                        asked.clear();
+                        enlarge = None;
+                        blocked.lock().unwrap_or_else(|e| e.into_inner()).take();
+                        used = Instant::now();
+                        let session = tab.session.clone();
+                        link.call(Some(&session), "Overlay.hideHighlight", json!({})).await?;
+                        if let Order::Open(url) = order {
+                            (parked, fresh) = (false, true);
+                            resting.store(false, Ordering::Relaxed);
+                            link.call(Some(&session), "Page.navigate", json!({ "url": url })).await?;
+                            link.window(tab, "fullscreen").await?;
+                            link.call(Some(&session), "Page.bringToFront", json!({})).await?;
+                            enlarge = Some((0, Instant::now()));
+                        } else {
+                            parked = true;
+                            link.call(Some(&session), "Page.navigate", json!({ "url": PARKED })).await?;
+                            // Recién abierto aún no se sabe cuál es la ventana: se minimiza al saberlo
+                            if tab.window.is_some() {
+                                link.window(tab, "minimized").await?;
+                                resting.store(true, Ordering::Relaxed);
+                            }
                         }
                     }
                 }
             }
-            _ = clock.tick(), if !tabs.is_empty() => {
+            _ = check.tick(), if enlarge.is_some() && !tabs.is_empty() => {
+                let front = current(&tabs).map(str::to_owned);
+                if let Some((ask, _)) = &mut enlarge {
+                    *ask = link.call(front.as_deref(), "Browser.getWindowForTarget", json!({})).await?;
+                }
+            }
+            _ = clock.tick(), if !tabs.is_empty() && !parked => {
+                // «Atrás» no debe llevar a la app anterior
+                if fresh && tabs[0].url != PARKED && !tabs[0].url.is_empty() {
+                    fresh = false;
+                    link.call(Some(&tabs[0].session), "Page.resetNavigationHistory", json!({})).await?;
+                }
                 asked.retain(|(_, s, _)| tabs.iter().any(|t| t.session == *s));
                 let front = current(&tabs).map(str::to_owned);
                 for tab in &tabs {
@@ -826,6 +936,7 @@ async fn drive(
                                 visible: false,
                                 url: text("url"),
                                 suspect: (block_ads && !tabs.is_empty()).then(Instant::now),
+                                window: None,
                             });
                             for domain in ["Page.enable", "DOM.enable", "Overlay.enable", "Inspector.enable"] {
                                 link.call(Some(s), domain, json!({})).await?;
@@ -839,8 +950,9 @@ async fn drive(
                                 // La página ya empezó sin el script: se recarga una vez
                                 let reload = json!({ "expression": "window.__orvia || location.reload()" });
                                 link.call(Some(s), "Runtime.evaluate", reload).await?;
-                                ask_window = link.call(Some(s), "Browser.getWindowForTarget", json!({})).await?;
                             }
+                            let ask = link.call(Some(s), "Browser.getWindowForTarget", json!({})).await?;
+                            ask_windows.push((ask, s.into()));
                         }
                         // Lo que abre una página se queda congelado hasta darle paso
                         link.call(Some(s), "Runtime.runIfWaitingForDebugger", json!({})).await?;
@@ -898,8 +1010,23 @@ async fn drive(
                 if Some(id) == moving {
                     let tab = current(&tabs).map(str::to_owned);
                     moving = link.moves(tab.as_deref(), &mut page, &mut pending).await?;
-                } else if id == ask_window {
-                    window = event["result"].get("windowId").cloned();
+                } else if let Some(i) = ask_windows.iter().position(|(ask, _)| id == *ask) {
+                    let (_, session) = ask_windows.swap_remove(i);
+                    if let Some(tab) = tabs.iter_mut().find(|t| t.session == session) {
+                        tab.window = event["result"].get("windowId").cloned();
+                        if parked {
+                            link.window(tab, "minimized").await?;
+                            resting.store(true, Ordering::Relaxed);
+                        }
+                    }
+                } else if let Some((ask, since)) = enlarge && id == ask {
+                    let result = &event["result"];
+                    if result["bounds"]["windowState"] == "fullscreen" || since.elapsed() > Duration::from_secs(6) {
+                        enlarge = None;
+                    } else if let Some(window) = result.get("windowId") {
+                        let params = json!({ "windowId": window, "bounds": { "windowState": "fullscreen" } });
+                        link.call(None, "Browser.setWindowBounds", params).await?;
+                    }
                 } else if id == ask_media {
                     if let Some(music) = music {
                         *music.lock().unwrap_or_else(|e| e.into_inner()) =

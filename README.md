@@ -25,6 +25,7 @@
 - **Bloqueo de anuncios:** el de Brave más uno propio, que además cierra las ventanas que se abren solas. Se puede apagar.
 - **Música de fondo:** sigue sonando al volver al inicio, con portada y controles.
 - **Widgets:** reloj, clima, nota, fotos, música y cuenta atrás, donde quieras y del tamaño que quieras.
+- **Modo TV:** en Debian y Ubuntu, el equipo enciende directo en ORVIA, sin contraseñas.
 - **Wi-Fi desde el teléfono:** en Linux, si la TV se queda sin red, crea la suya para que no pierdas el control.
 
 <p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: Control, Apps y Pantalla" width="720"></p>
@@ -40,7 +41,8 @@ curl -fsSL https://raw.githubusercontent.com/FabricioPRZ/ORVIA/main/install.sh |
 También instala Brave si falta. Para actualizar, en la TV: Ajustes › Buscar actualizaciones.
 
 Para que un equipo dedicado entre sin contraseña y abra ORVIA al encenderse, usa
-[`sudo orvia-tv on`](docs/INSTALAR.md#usar-el-equipo-solo-como-tv).
+[`sudo orvia-tv on`](docs/INSTALAR.md#usar-el-equipo-solo-como-tv). La guía
+[Dedicar un equipo a la TV](docs/EQUIPO.md) explica qué sistema y qué cables elegir según sus componentes.
 
 Para Windows, macOS, Fedora y otros Linux, descarga el archivo de la
 [última versión](https://github.com/FabricioPRZ/ORVIA/releases/latest) y sigue la
@@ -61,6 +63,7 @@ Para Windows, macOS, Fedora y otros Linux, descarga el archivo de la
 | Documento | Para qué |
 |---|---|
 | [Instalar](docs/INSTALAR.md) | Cada sistema, requisitos, actualizar y desinstalar |
+| [Dedicar un equipo a la TV](docs/EQUIPO.md) | Componentes, sistema operativo, cables, sonido y arranque automático |
 | [Usar ORVIA](docs/USO.md) | El control, las apps, los widgets, el Wi-Fi y qué hacer si algo falla |
 | [Desarrollo](docs/DESARROLLO.md) | Preparar el equipo, probar y publicar una versión |
 | [Arquitectura](docs/ARQUITECTURA.md) | Cómo está hecho, la API local y la seguridad |

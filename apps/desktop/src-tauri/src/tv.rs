@@ -15,7 +15,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     thread,
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
@@ -64,6 +64,8 @@ pub struct TvState {
     pub network: Network,
     open: Mutex<Option<Open>>,
     music: Mutex<Option<Music>>,
+    /// Navegador abierto y minimizado: abrir la siguiente app web no espera a que arranque.
+    parked: Mutex<Option<Session>>,
     native: Native,
     /// Instalaciones por id del catálogo: `None` en curso, `Some` con el error.
     installs: Mutex<HashMap<String, Option<String>>>,
@@ -95,6 +97,7 @@ impl TvState {
             network: Network::default(),
             open: Mutex::default(),
             music: Mutex::default(),
+            parked: Mutex::default(),
             native: Native::default(),
             installs: Mutex::default(),
             changes: watch::channel(()).0,
@@ -115,12 +118,52 @@ impl TvState {
     pub fn close_app(&self) {
         // Se saca antes de cerrar: el cierre tarda y no debe bloquear al resto
         let open = lock(&self.open).take();
-        if let Some(mut open) = open {
-            open.close();
+        if let Some(open) = open {
+            self.put_away(open);
         }
         self.hide_music();
         self.notify("state");
         self.show();
+    }
+
+    fn block_ads(&self) -> bool {
+        lock(&self.db).home().map_or(true, |h| h.block_ads)
+    }
+
+    /// Cierra lo que estaba abierto, o deja su navegador listo para la siguiente app.
+    fn put_away(&self, mut open: Open) {
+        if let Kind::Web(session) = &mut open.kind
+            && session.controllable()
+            && session.blocks_ads() == self.block_ads()
+            && browser::can_park()
+        {
+            session.park();
+            let Kind::Web(session) = open.kind else { return };
+            let other = lock(&self.parked).replace(session);
+            if let Some(mut other) = other {
+                other.close();
+            }
+            return;
+        }
+        open.close();
+    }
+
+    fn close_parked(&self) {
+        let parked = lock(&self.parked).take();
+        if let Some(mut parked) = parked {
+            parked.close();
+        }
+    }
+
+    /// Al salir de ORVIA no queda nada abierto.
+    pub fn close_all(&self) {
+        self.close_app();
+        self.close_music();
+        self.close_parked();
+    }
+
+    fn busy(&self) -> bool {
+        lock(&self.open).is_some() || lock(&self.music).as_ref().is_some_and(|m| m.front)
     }
 
     fn hide_music(&self) {
@@ -165,14 +208,28 @@ impl TvState {
         let entry = catalog().iter().find(|e| e.id == app.id);
         let is_music = entry.is_some_and(|e| e.kind == Some(AppKind::Music));
         let failed = |e| format!("No se pudo abrir {}: {e}", app.name);
-        let block_ads = lock(&self.db).home().map_or(true, |h| h.block_ads);
+        let block_ads = self.block_ads();
         if !is_music {
             // La música se pausa para no mezclarse con el video
             if let Some(music) = lock(&self.music).as_ref() {
                 music.session.media(Media::Pause);
             }
             self.hide_music();
-            let session = Session::open(&browser, &self.dir, self.adblock.as_deref(), block_ads, url, false).map_err(failed)?;
+            let mut parked = lock(&self.parked).take();
+            let ready = parked.as_mut().is_some_and(|s| s.is_alive() && s.controllable());
+            let session = match parked {
+                Some(session) if ready => {
+                    session.open_url(url);
+                    session
+                }
+                other => {
+                    if let Some(mut broken) = other {
+                        broken.close();
+                    }
+                    let adblock = self.adblock.as_deref();
+                    Session::open(&browser, &self.dir, adblock, block_ads, url, false).map_err(failed)?
+                }
+            };
             self.set_open(Open { name: app.name, kind: Kind::Web(session) });
             return Ok(());
         }
@@ -227,6 +284,70 @@ impl TvState {
 }
 
 impl SharedTv {
+    fn wait_until_parked(&self, limit: Duration) {
+        let start = Instant::now();
+        while start.elapsed() < limit
+            && !self.busy()
+            && lock(&self.parked).as_ref().is_some_and(|s| !s.is_resting())
+        {
+            thread::sleep(Duration::from_millis(50));
+        }
+    }
+
+    /// Al minimizarse el navegador, el foco puede quedarse sin ventana.
+    fn focus_if_idle(&self) {
+        thread::sleep(Duration::from_millis(250));
+        if !self.busy() {
+            self.show();
+        }
+    }
+
+    /// Vuelve a la pantalla de ORVIA.
+    pub fn go_home(&self) {
+        self.close_app();
+        self.wait_until_parked(Duration::from_secs(3));
+        self.focus_if_idle();
+    }
+
+    /// Abre el navegador por adelantado, detrás de ORVIA, para que la primera app no espere.
+    pub fn warm_up(self) {
+        if !browser::can_park() {
+            return;
+        }
+        thread::spawn(move || {
+            // Primero ORVIA: en un disco lento los dos a la vez tardarían más
+            thread::sleep(Duration::from_secs(8));
+            let Some(browser) = browser::detect() else { return };
+            let window = self.app.get_webview_window("main");
+            let on_top = |on| if let Some(w) = &window { let _ = w.set_always_on_top(on); };
+            let block_ads = self.block_ads();
+            {
+                // Con el candado puesto, una app que se abra ahora espera y usa este navegador
+                let mut parked = lock(&self.parked);
+                if self.busy() || parked.is_some() {
+                    return;
+                }
+                on_top(true);
+                let adblock = self.adblock.as_deref();
+                // Las tareas del navegador necesitan el runtime de Tauri
+                let session = tauri::async_runtime::block_on(async {
+                    Session::open(&browser, &self.dir, adblock, block_ads, browser::PARKED, false)
+                });
+                match session {
+                    Ok(session) if session.controllable() => {
+                        session.park();
+                        *parked = Some(session);
+                    }
+                    Ok(mut session) => session.close(),
+                    Err(e) => tracing::warn!("preparar el navegador: {e}"),
+                }
+            }
+            self.wait_until_parked(Duration::from_secs(40));
+            on_top(false);
+            self.focus_if_idle();
+        });
+    }
+
     /// Detecta que la app se cerró por su cuenta.
     pub fn watch_app(self) {
         thread::spawn(move || {
@@ -241,6 +362,9 @@ impl SharedTv {
                     }
                     ended
                 };
+                if lock(&self.parked).as_mut().is_some_and(|s| !s.is_alive() || browser::short_of_memory()) {
+                    self.close_parked();
+                }
                 let music = self.refresh_music();
                 let popup = self.blocked();
                 let new_popup = popup != blocked;
@@ -249,7 +373,7 @@ impl SharedTv {
                     self.notify("state");
                 }
                 if ended {
-                    self.show();
+                    self.focus_if_idle();
                 }
             }
         });
@@ -286,7 +410,7 @@ impl Tv for SharedTv {
         if input == Input::Home {
             let _ = self.app.emit("remote-command", input);
             let tv = self.clone();
-            tauri::async_runtime::spawn_blocking(move || tv.close_app());
+            tauri::async_runtime::spawn_blocking(move || tv.go_home());
             return;
         }
         if matches!(input, Input::VolumeUp | Input::VolumeDown | Input::Mute) {
@@ -343,7 +467,9 @@ impl Tv for SharedTv {
             before != home.block_ads
         };
         if changed {
-            self.close_music(); // seguiría abierta con el bloqueo anterior
+            // Seguirían abiertos con el bloqueo anterior
+            self.close_music();
+            self.close_parked();
         }
         self.notify("state");
         Ok(())
@@ -356,8 +482,8 @@ impl Tv for SharedTv {
         let app = home.apps.into_iter().find(|a| a.id == id);
         let app = app.or_else(|| from_catalog().and_then(App::from_catalog)).ok_or("la app ya no existe")?;
         let previous = lock(&self.open).take();
-        if let Some(mut previous) = previous {
-            previous.close();
+        if let Some(previous) = previous {
+            self.put_away(previous);
         }
         match app.target.clone() {
             Target::Section(section) => {

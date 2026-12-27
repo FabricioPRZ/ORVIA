@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.6.0 — 2026-12-26
+- La pantalla de inicio pide mucho menos al equipo: el cristal usa una foto ya desenfocada.
+- En Linux con X11, Brave queda listo en segundo plano y las apps web abren casi al instante.
+- Al volver a una app, siempre ocupa toda la pantalla.
+- `orvia-tv on` también oculta el menú de arranque de GRUB.
+- Guía para dedicar un equipo a la TV: componentes, sistema operativo, cables y sonido.
+
 ## 0.5.1 — 2026-12-26
 - El bloqueo de anuncios se puede apagar desde Ajustes o el teléfono, para páginas que no reproducen con él.
 

@@ -1,7 +1,9 @@
 # Pendientes
 
 ## Probar en equipos reales
-- [ ] Toshiba: modo AP de su tarjeta, fluidez del cristal y manejo de programas.
+- [ ] Toshiba: modo AP de su tarjeta, fluidez de la 0.6.0, arranque sin GRUB y manejo de programas.
+- [ ] `orvia-tv` con GDM: en una máquina virtual con Debian 13 la pantalla quedó en negro.
+- [ ] La [guía de equipos](EQUIPO.md), con más componentes, cables y televisores.
 - [ ] Netflix y Spotify en Brave, con cuenta.
 - [ ] Uso en Windows, incluida la instalación de Brave con `winget`.
 - [ ] Uso en macOS.
@@ -10,7 +12,6 @@
 ## Funciones
 - [ ] Arranque automático en Windows, macOS y Fedora; en Debian y Ubuntu lo hace `orvia-tv`.
 - [ ] ORVIA Studio y cambio de tema: en pausa; el tema queda fijo en liquid-glass.
-- [ ] Perfil Lite sin desenfoque, para equipos modestos.
 - [ ] Instalar Brave en macOS.
 
 ## Proyecto

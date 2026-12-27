@@ -83,6 +83,21 @@ Con **Crear una red propia** activado, cuando la TV se queda sin conexión:
 
 Si ningún teléfono usa la red propia, cada 3 minutos la suelta un momento para buscar la de siempre.
 
+## Ajustes de la TV
+
+Están al final de la fila de apps:
+
+- **Buscar actualizaciones:** si hay una versión nueva, pregunta antes de instalarla. En Debian, Ubuntu y
+  Mint la instala, muestra una pantalla de espera y vuelve a abrir ORVIA. En los demás abre la descarga.
+- **Bloquear anuncios:** lo enciende o lo apaga en todas las apps web.
+- **Pantalla completa.**
+
+## Velocidad
+
+En Linux con X11 y memoria libre, Brave se queda preparado en segundo plano y las apps abren antes. La
+primera, si la abres nada más encender, tarda más. En equipos modestos, baja la calidad del video a 720p;
+[aquí](EQUIPO.md#2-comprueba-si-alcanza) está qué conviene mejorar.
+
 ## Si algo falla
 
 | Problema | Qué hacer |
@@ -91,6 +106,7 @@ Si ningún teléfono usa la red propia, cada 3 minutos la suelta un momento para
 | «Sin conexión» en la TV | Conéctala a una red local. ORVIA solo usa direcciones privadas |
 | Una página no responde | Espera: ORVIA la recarga a los 20 segundos si la estás usando. Si no, pulsa Inicio y ábrela otra vez |
 | Netflix o Spotify no reproducen | Ciérrala y ábrela de nuevo. Revisa en los ajustes de la TV qué navegador usa |
+| No hay imagen o sonido en la TV | Mira [cables y sonido](EQUIPO.md#si-algo-falla) |
 | Un programa no se maneja desde el teléfono | Revisa los permisos en [Requisitos](INSTALAR.md#requisitos) |
 | No se crea la red propia | Tu tarjeta quizá no admite modo AP: [cómo comprobarlo](INSTALAR.md#requisitos) |
 | Otra cosa | Abre un [reporte](https://github.com/FabricioPRZ/ORVIA/issues) con el último archivo de [registro](INSTALAR.md#tus-datos) |

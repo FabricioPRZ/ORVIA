@@ -91,6 +91,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     let tv = TvState::new(app.handle().clone(), platform.data_dir()?, db);
     app.manage(tv.clone());
     tv.clone().watch_app();
+    tv.clone().warm_up();
     let handle = app.handle().clone();
     tv.watch_network(move || handle.state::<remote::Remote>().in_use());
     tracing::info!("ORVIA {} iniciada", app.package_info().version);
@@ -125,8 +126,7 @@ pub fn run() {
         .run(|app, event| {
             if let RunEvent::Exit = event {
                 let tv = app.state::<SharedTv>();
-                tv.close_app();
-                tv.close_music();
+                tv.close_all();
                 if tv.network.hotspot().is_some() {
                     tv.network.forget_hotspot();
                 }

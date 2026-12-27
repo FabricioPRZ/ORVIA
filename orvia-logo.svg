@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="420" viewBox="0 0 1200 420" role="img" aria-labelledby="title desc">
+  <title id="title">ORVIA — logo</title>
+  <desc id="desc">Futuristic orbital O symbol with a violet, indigo and cyan gradient, alongside the ORVIA wordmark.</desc>
+  <defs>
+    <linearGradient id="orviaGradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A855F7"/>
+      <stop offset="0.52" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+    <linearGradient id="wordGradient" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="1" stop-color="#C9D4F2"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(36 35)" fill="none" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="170" cy="170" r="112" stroke="url(#orviaGradient)" stroke-width="24"/>
+    <ellipse cx="170" cy="170" rx="194" ry="57" transform="rotate(-24 170 170)" stroke="url(#orviaGradient)" stroke-width="17"/>
+    <path d="M -6 248 C 38 226 75 208 112 191" stroke="#D9C8FF" stroke-opacity=".75" stroke-width="3"/>
+    <path d="M 250 119 C 294 99 328 85 351 77" stroke="#8DEBFF" stroke-opacity=".8" stroke-width="3"/>
+  </g>
+  <text x="445" y="254" fill="url(#wordGradient)" font-family="Montserrat, Avenir Next, Arial, sans-serif" font-size="154" font-weight="600" letter-spacing="17">ORVIA</text>
+  <path d="M 455 310 H 1080" stroke="url(#orviaGradient)" stroke-width="3" stroke-linecap="round" opacity=".85"/>
+</svg>

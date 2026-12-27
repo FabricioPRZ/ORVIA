@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="512" height="512" viewBox="0 0 512 512" role="img" aria-labelledby="title desc">
+  <title id="title">ORVIA — símbolo orbital</title>
+  <desc id="desc">Símbolo orbital abstracto en degradado violeta, índigo y cian.</desc>
+  <defs>
+    <linearGradient id="orviaGradient" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#A855F7"/>
+      <stop offset="0.52" stop-color="#6366F1"/>
+      <stop offset="1" stop-color="#22D3EE"/>
+    </linearGradient>
+  </defs>
+  <g fill="none" stroke="url(#orviaGradient)" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="256" cy="256" r="126" stroke-width="27"/>
+    <ellipse cx="256" cy="256" rx="218" ry="64" transform="rotate(-24 256 256)" stroke-width="19"/>
+  </g>
+</svg>

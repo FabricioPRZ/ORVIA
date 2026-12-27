@@ -1,5 +1,8 @@
 # Cambios
 
+## 0.5.1 — 2026-12-26
+- El bloqueo de anuncios se puede apagar desde Ajustes o el teléfono, para páginas que no reproducen con él.
+
 ## 0.5.0 — 2026-12-26
 - Ajustes busca actualizaciones, pregunta antes de instalar y muestra una pantalla de espera.
 - `orvia-tv` deja un equipo Linux como TV: entra sin contraseña y abre ORVIA.

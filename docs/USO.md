@@ -55,6 +55,9 @@ una página abre sola una ventana de otro sitio, ORVIA la cierra y el teléfono 
 20 segundos, por si la querías. Las ventanas para iniciar sesión con Google, Apple, Microsoft o
 Facebook sí se permiten.
 
+Si algo no se reproduce, apaga **Bloquear anuncios** en los ajustes de la TV o en la pestaña Apps del
+teléfono, y vuelve a abrir la app. Se apaga todo: lo de ORVIA, lo de Brave y el cierre de ventanas.
+
 No se pueden quitar todos: algunas páginas los meten dentro del propio video, y el plan gratuito de
 Spotify tiene anuncios de audio.
 

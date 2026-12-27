@@ -12,6 +12,7 @@ export type Home = {
   note: string;
   countdown: { name: string; date: string } | null;
   own_network: boolean;
+  block_ads: boolean;
 };
 export type CatalogEntry = {
   id: string;

@@ -108,7 +108,7 @@ export default function App() {
       {tv && panel !== "cine" && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
       {tv && panel === "cine" && <Cinema catalog={tv.catalog} onOpen={open} />}
       {panel === "settings" && tv && (
-        <Settings browser={tv.browser} version={version} onUpdate={install} onError={setNotice} onClose={() => setPanel(null)} />
+        <Settings tv={tv} version={version} onUpdate={install} onError={setNotice} onClose={() => setPanel(null)} />
       )}
       {notice && <div className="glass notice" role="status">{notice}</div>}
       {tv && panel !== "cine" && (

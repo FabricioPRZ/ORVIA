@@ -205,6 +205,34 @@ fn prepare_brave(profile: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Enciende o apaga los escudos de Brave en todas las páginas. Brave descarta el patrón
+/// `*,*`, así que se guarda uno por protocolo.
+fn set_shields(profile: &Path, on: bool) -> io::Result<()> {
+    let default = profile.join("Default");
+    let file = default.join("Preferences");
+    let mut prefs: Value = match fs::read(&file) {
+        Ok(bytes) => serde_json::from_slice(&bytes)?,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => json!({}),
+        Err(e) => return Err(e),
+    };
+    let before = prefs.clone();
+    for pattern in ["http://*,*", "https://*,*"] {
+        if !on {
+            prefs["profile"]["content_settings"]["exceptions"]["braveShields"][pattern] = json!({ "setting": 2 });
+        } else if let Some(saved) = prefs
+            .pointer_mut("/profile/content_settings/exceptions/braveShields")
+            .and_then(Value::as_object_mut)
+        {
+            saved.remove(pattern);
+        }
+    }
+    if prefs != before {
+        fs::create_dir_all(default)?;
+        fs::write(file, prefs.to_string())?;
+    }
+    Ok(())
+}
+
 /// Brave vuelve a abrir las pestañas de la última vez, incluidas las de otras apps: se
 /// acumulaban detrás y podían quedarse con el puntero. Los inicios de sesión no se tocan.
 fn forget_tabs(profile: &Path) -> io::Result<()> {
@@ -247,9 +275,10 @@ fn install_adblock(source: &Path, profile: &Path) -> io::Result<PathBuf> {
 impl Session {
     /// Debe llamarse dentro de un runtime de Tokio. La música usa un perfil aparte para
     /// poder seguir sonando mientras se abre otra página.
-    /// `adblock`: carpeta de la extensión que bloquea anuncios.
+    /// `adblock`: carpeta de la extensión que bloquea anuncios, si está incluida.
+    /// `block_ads`: con `false` no se bloquea nada, tampoco lo de Brave ni las ventanas.
     pub fn open(
-        browser: &Browser, data_dir: &Path, adblock: Option<&Path>, url: &str, music: bool,
+        browser: &Browser, data_dir: &Path, adblock: Option<&Path>, block_ads: bool, url: &str, music: bool,
     ) -> io::Result<Self> {
         // Perfil propio: conserva las sesiones iniciadas y no toca el navegador personal
         let folder = format!(
@@ -283,7 +312,10 @@ impl Session {
                 "--deny-permission-prompts",
                 "--disable-features=DisableLoadExtensionCommandLineSwitch",
             ]);
-            if let Some(source) = adblock {
+            if browser.name == "Brave" && let Err(e) = set_shields(&profile, block_ads) {
+                tracing::warn!("escudos de Brave: {e}");
+            }
+            if let Some(source) = adblock.filter(|_| block_ads) {
                 // Dentro del perfil, donde también la ve un navegador aislado
                 match install_adblock(source, &profile) {
                     Ok(dir) => { cmd.arg(format!("--load-extension={}", dir.display())); }
@@ -316,7 +348,7 @@ impl Session {
                 let music = music.then_some(shared);
                 // Si la conexión se corta con el navegador abierto, se recupera el control
                 loop {
-                    match drive(&port_file, &mut rx, music.as_ref(), &popups).await {
+                    match drive(&port_file, &mut rx, music.as_ref(), &popups, block_ads).await {
                         Ok(()) => break,
                         Err(e) => tracing::warn!("control del navegador: {e}"),
                     }
@@ -625,6 +657,7 @@ async fn drive(
     rx: &mut mpsc::UnboundedReceiver<Order>,
     music: Option<&Arc<Mutex<Option<Playing>>>>,
     blocked: &Blocked,
+    block_ads: bool,
 ) -> Result<(), Error> {
     let url = endpoint(port_file).await?;
     let (socket, _) = timeout(Duration::from_secs(10), connect_async(url)).await??;
@@ -792,7 +825,7 @@ async fn drive(
                                 target: text("targetId"),
                                 visible: false,
                                 url: text("url"),
-                                suspect: (!tabs.is_empty()).then(Instant::now),
+                                suspect: (block_ads && !tabs.is_empty()).then(Instant::now),
                             });
                             for domain in ["Page.enable", "DOM.enable", "Overlay.enable", "Inspector.enable"] {
                                 link.call(Some(s), domain, json!({})).await?;
@@ -925,7 +958,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("orvia-browser-{}", std::process::id()));
         let args = ["--headless=new", "--no-sandbox", "--window-size=1280,720"];
         let launch = std::iter::once(bin).chain(args.map(String::from)).collect();
-        let mut session = Session::open(&found("Chromium", launch, None), &dir, None, &url, true).unwrap();
+        let mut session = Session::open(&found("Chromium", launch, None), &dir, None, true, &url, true).unwrap();
         let mut wait = async |text: &str| {
             timeout(Duration::from_secs(20), async {
                 while !seen.recv().await.unwrap().contains(text) {}
@@ -1004,6 +1037,24 @@ mod tests {
         assert!(default.join("Cookies").exists() && !default.join("Sessions").exists());
         let prefs: Value = serde_json::from_slice(&fs::read(default.join("Preferences")).unwrap()).unwrap();
         assert_eq!(prefs, json!({ "a": 1, "profile": { "exit_type": "Normal" } }));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn shields_can_be_turned_off_and_on() {
+        let dir = std::env::temp_dir().join(format!("orvia-shields-{}", std::process::id()));
+        let file = dir.join("Default/Preferences");
+        let read = || serde_json::from_slice::<Value>(&fs::read(&file).unwrap()).unwrap();
+        set_shields(&dir, true).unwrap(); // perfil nuevo: ya vienen encendidos
+        assert!(!file.exists());
+        set_shields(&dir, false).unwrap();
+        let off = json!({ "http://*,*": { "setting": 2 }, "https://*,*": { "setting": 2 } });
+        assert_eq!(read()["profile"]["content_settings"]["exceptions"]["braveShields"], off);
+        fs::write(&file, json!({ "a": 1, "profile": { "content_settings": { "exceptions": {
+            "braveShields": { "http://*,*": { "setting": 2 }, "https://x.com,*": { "setting": 1 } } } } } }).to_string()).unwrap();
+        set_shields(&dir, true).unwrap();
+        assert_eq!(read(), json!({ "a": 1, "profile": { "content_settings": { "exceptions": {
+            "braveShields": { "https://x.com,*": { "setting": 1 } } } } } }));
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -11,14 +11,14 @@ type Update =
   | { step: "ask"; version: string; automatic: boolean };
 
 type Props = {
-  browser: TvState["browser"];
+  tv: TvState;
   version: string;
   onUpdate: (version: string) => void;
   onError: (message: string) => void;
   onClose: () => void;
 };
 
-export function Settings({ browser, version, onUpdate, onError, onClose }: Props) {
+export function Settings({ tv, version, onUpdate, onError, onClose }: Props) {
   const [update, setUpdate] = useState<Update>({ step: "idle" });
 
   const check = async () => {
@@ -56,6 +56,7 @@ export function Settings({ browser, version, onUpdate, onError, onClose }: Props
       </section>
     );
 
+  const { browser, home } = tv;
   const label = {
     idle: "Buscar actualizaciones",
     checking: "Buscando…",
@@ -72,6 +73,9 @@ export function Settings({ browser, version, onUpdate, onError, onClose }: Props
         {" "}Lo demás se cambia desde el teléfono.
       </p>
       <button autoFocus onClick={() => { if (update.step !== "checking") check(); }}>{label}</button>
+      <button role="switch" aria-checked={home.block_ads} onClick={() => invoke("set_block_ads", { on: !home.block_ads }).catch((e) => onError(String(e)))}>
+        Bloquear anuncios: {home.block_ads ? "sí" : "no"}
+      </button>
       <button onClick={() => invoke("toggle_fullscreen").catch(console.error)}>Pantalla completa</button>
       <button onClick={onClose}>Cerrar</button>
       <p className="version">ORVIA {version}</p>

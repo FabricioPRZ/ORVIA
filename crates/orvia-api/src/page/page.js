@@ -198,23 +198,6 @@ const signIn = (on) => attempt(async () => {
 $("signin").onclick = document.querySelector("[data-signin]").onclick = signIn(true);
 $("signed").onclick = signIn(false);
 
-$("spin").options.oninput = (e) => { e.target.dataset.own = "1"; };
-$("spin").onsubmit = (e) => {
-  e.preventDefault();
-  const options = e.target.options.value.split("\n").map((o) => o.trim()).filter(Boolean);
-  attempt(async () => { await api("/api/spin", "POST", { options }); say("Mira la TV"); })();
-};
-
-const powerOff = (minutes) => api("/api/power", "POST", { minutes });
-for (const b of document.querySelectorAll("[data-off]"))
-  b.onclick = attempt(async () => {
-    const minutes = Number(b.dataset.off);
-    if (!minutes && !confirm("¿Apagar la TV ahora? Tendrás que encenderla en el propio equipo.")) return;
-    if (!minutes) say("Apagando la TV…");
-    await powerOff(minutes);
-  });
-$("keep").onclick = attempt(() => powerOff(null));
-
 // ── Dibujar el estado ───────────────────────────────────────────────────────
 
 const iconOf = (app) =>
@@ -239,16 +222,6 @@ function render() {
   $("signin").hidden = !open?.web;
   $("google").hidden = !tv.google;
   $("signing").hidden = !open?.signingIn;
-  $("ending").hidden = tv.offIn == null;
-  $("off").hidden = tv.offIn != null;
-  if (tv.offIn != null) {
-    const at = new Date(Date.now() + tv.offIn * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    $("ending").firstElementChild.textContent = `La TV se apagará a las ${at}`;
-  }
-  // Las opciones de partida son las apps, hasta que alguien escribe las suyas
-  const { options } = $("spin");
-  if (!options.dataset.own && document.activeElement !== options)
-    options.value = home.apps.filter((a) => !a.target.section).slice(0, 8).map((a) => a.name).join("\n");
   $("blocked").hidden = !tv.blocked;
   if (tv.blocked) $("blocked").firstElementChild.lastChild.textContent = tv.blocked;
   $("track").firstElementChild.textContent = open

@@ -84,15 +84,6 @@ Spotify tiene anuncios de audio.
 - **Modo ambiente:** tras 5 minutos sin usar el inicio, muestra tus fotos y la hora a pantalla completa.
   Cualquier botón lo quita. **Ver ahora** lo abre al momento.
 
-## Ruleta y apagado
-
-En **Control**, más abajo:
-
-- **¿No saben qué ver?** Escribe una opción por línea, sean apps o películas, y la TV sortea una. Si sale una
-  app de tu fila, puedes abrirla desde ahí.
-- **Apagar la TV:** ahora, o dentro de 30, 60 o 90 minutos. Avisa un minuto antes en la pantalla de inicio y
-  se puede cancelar. Para encenderla hay que ir al equipo.
-
 ## Wi-Fi (Linux)
 
 En **Wi-Fi** eliges la red de la TV. Después conecta el teléfono a la misma red y escanea el QR nuevo.

@@ -1,5 +1,11 @@
 # Cambios
 
+## 0.7.1 — 2026-12-27
+- La sesión iniciada con «Iniciar sesión» se conserva al pulsar «Listo, ya entré»: Brave se cerraba antes de
+  guardarla.
+- Volver del modo para iniciar sesión tarda menos.
+- Se quitan la ruleta y el apagado desde el teléfono.
+
 ## 0.7.0 — 2026-12-26
 - El puntero se dibuja justo donde hace clic, también con zoom o con la pantalla escalada.
 - Modo para iniciar sesión: Google ya no rechaza el navegador al entrar en YouTube y otras cuentas.

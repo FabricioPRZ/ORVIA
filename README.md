@@ -24,7 +24,7 @@
 - **Apps web en Brave:** Netflix, YouTube, Disney+, Spotify y más. También puedes anclar cualquier página.
 - **Bloqueo de anuncios:** el de Brave más uno propio, que además cierra las ventanas que se abren solas. Se puede apagar.
 - **Música de fondo:** sigue sonando al volver al inicio, con portada y controles.
-- **Para todos:** modo ambiente con tus fotos, ruleta para decidir qué ver y apagado desde el teléfono.
+- **Modo ambiente:** tus fotos y la hora a pantalla completa cuando nadie usa la TV.
 - **Widgets:** reloj, clima, nota, fotos, música y cuenta atrás, donde quieras y del tamaño que quieras.
 - **Modo TV:** en Debian y Ubuntu, el equipo enciende directo en ORVIA, sin contraseñas.
 - **Wi-Fi desde el teléfono:** en Linux, si la TV se queda sin red, crea la suya para que no pierdas el control.
@@ -56,7 +56,7 @@ Para Windows, macOS, Fedora y otros Linux, descarga el archivo de la
 3. Desliza para elegir una app y toca para abrirla.
 
 > [!IMPORTANT]
-> El control no pide contraseña: cualquiera en tu red local puede usar la TV, apagarla, cambiar su Wi-Fi o
+> El control no pide contraseña: cualquiera en tu red local puede usar la TV, cambiar su Wi-Fi o
 > instalar programas del catálogo. Úsalo en una red de confianza.
 
 ## Documentación

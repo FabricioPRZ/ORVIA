@@ -36,8 +36,6 @@ export type TvState = {
   music: Music | null;
   wifi: boolean;
   message: string | null;
-  /** Segundos que faltan para apagar el equipo. */
-  offIn: number | null;
 };
 export type RemoteInfo = {
   url: string;

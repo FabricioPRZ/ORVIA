@@ -6,7 +6,6 @@ use orvia_system::{
     browser::{self, Playing, Session},
     native::Native,
     network::{Network, Wifi},
-    power,
     programs::{self, Program},
     update,
 };
@@ -73,8 +72,6 @@ pub struct TvState {
     native: Native,
     /// Instalaciones por id del catálogo: `None` en curso, `Some` con el error.
     installs: Mutex<HashMap<String, Option<String>>>,
-    /// Cuándo se apaga el equipo, si alguien lo pidió.
-    off_at: Mutex<Option<Instant>>,
     changes: watch::Sender<()>,
 }
 
@@ -106,7 +103,6 @@ impl TvState {
             parked: Mutex::default(),
             native: Native::default(),
             installs: Mutex::default(),
-            off_at: Mutex::default(),
             changes: watch::channel(()).0,
         }))
     }
@@ -195,19 +191,6 @@ impl TvState {
             Some(_) => false,
             None => lock(&self.music).as_ref().is_some_and(|m| m.front && m.session.at_google()),
         }
-    }
-
-    /// Segundos que faltan para apagar el equipo.
-    fn off_in(&self) -> Option<u64> {
-        lock(&self.off_at).map(|at| at.saturating_duration_since(Instant::now()).as_secs())
-    }
-
-    fn shut_down(&self) -> Result<(), String> {
-        self.close_all(); // para que los navegadores guarden las sesiones
-        power::off().map_err(|e| {
-            tracing::warn!("apagar: {e}");
-            "El equipo no dejó apagarlo desde aquí".into()
-        })
     }
 
     /// Las apps de Cine se abren sin estar en la fila; los programas sí deben estar añadidos.
@@ -388,7 +371,7 @@ impl SharedTv {
     /// Detecta que la app se cerró por su cuenta.
     pub fn watch_app(self) {
         thread::spawn(move || {
-            let mut before = (None, false, false);
+            let mut before = (None, false);
             loop {
                 thread::sleep(Duration::from_secs(1));
                 let ended = {
@@ -403,15 +386,9 @@ impl SharedTv {
                     self.close_parked();
                 }
                 let music = self.refresh_music();
-                let off_in = self.off_in();
-                // El último minuto se avisa en la pantalla
-                let now = (self.blocked(), self.at_google(), off_in.is_some_and(|s| s <= 60));
+                let now = (self.blocked(), self.at_google());
                 let changed = now != before;
                 before = now;
-                if off_in == Some(0) {
-                    lock(&self.off_at).take();
-                    let _ = self.shut_down();
-                }
                 if ended || music || changed {
                     self.notify("state");
                 }
@@ -500,7 +477,6 @@ impl Tv for SharedTv {
             "message": self.network.message(),
             "blocked": self.blocked(),
             "google": self.at_google(),
-            "offIn": self.off_in(),
         })
     }
 
@@ -586,20 +562,6 @@ impl Tv for SharedTv {
         self.set_open(Open { id, name: app.name, kind: Kind::Web(session), signing_in: true });
         self.notify("state");
         Ok(())
-    }
-
-    fn power_off(&self, minutes: Option<u32>) -> Result<(), String> {
-        if minutes == Some(0) {
-            return self.shut_down();
-        }
-        *lock(&self.off_at) = minutes.map(|m| Instant::now() + Duration::from_secs(u64::from(m) * 60));
-        self.notify("state");
-        Ok(())
-    }
-
-    fn spin(&self, options: Vec<String>) {
-        self.go_home();
-        let _ = self.app.emit("spin", options);
     }
 
     fn show_ambient(&self) {

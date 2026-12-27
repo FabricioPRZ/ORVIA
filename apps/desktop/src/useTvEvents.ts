@@ -53,14 +53,6 @@ export function useIdle(on: boolean, active: boolean, minutes: number, change: (
   }, [on, active, minutes, change]);
 }
 
-/** Alguien pidió un sorteo desde el teléfono. */
-export function useSpin(action: (options: string[]) => void) {
-  useEffect(() => {
-    const stop = listen<string[]>("spin", ({ payload }) => action(payload));
-    return () => { stop.then((off) => off()); };
-  }, [action]);
-}
-
 /** Alguien abrió una pantalla de ORVIA desde el teléfono. */
 export function useSection(action: (name: string) => void) {
   useEffect(() => {

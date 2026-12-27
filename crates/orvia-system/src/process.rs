@@ -84,12 +84,25 @@ impl Running {
         }
     }
 
-    pub fn close(&mut self) {
-        self.close_within(Duration::from_secs(3));
+    /// Pide el cierre solo al programa, no a sus procesos hijos, y espera a que termine.
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn ask_to_close(&mut self, limit: Duration) {
+        if !self.is_alive() || self.detached {
+            return;
+        }
+        #[cfg(unix)]
+        // SAFETY: el proceso sigue vivo y sin recoger, así que el número es suyo
+        unsafe {
+            libc::kill(self.child.id() as libc::pid_t, libc::SIGTERM)
+        };
+        #[cfg(windows)]
+        let _ = command("taskkill").args(["/PID", &self.child.id().to_string()]).status();
+        self.wait(limit);
     }
 
-    /// Pide el cierre y, si no llega en ese tiempo, lo fuerza.
-    pub(crate) fn close_within(&mut self, limit: Duration) {
+    /// Pide el cierre y, si no llega en 3 segundos, lo fuerza.
+    pub fn close(&mut self) {
+        let limit = Duration::from_secs(3);
         if let Some(id) = &self.flatpak {
             let _ = command("flatpak").args(["kill", id]).status();
         }

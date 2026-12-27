@@ -87,6 +87,8 @@ pub struct Browser {
 
 pub struct Session {
     running: Running,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    profile: PathBuf,
     orders: Option<mpsc::UnboundedSender<Order>>,
     playing: Arc<Mutex<Option<Playing>>>,
     blocked: Blocked,
@@ -310,7 +312,7 @@ fn profile_for(browser: &Browser, data_dir: &Path, music: bool) -> io::Result<Pa
     let profile = browser.profile.clone().unwrap_or_else(|| data_dir.join("browsers")).join(folder);
     fs::create_dir_all(&profile)?;
     #[cfg(target_os = "linux")]
-    close_leftover(&profile);
+    close_profile(&profile);
     if browser.name == "Brave" {
         prepare_brave(&profile)?;
     }
@@ -357,6 +359,7 @@ impl Session {
         cmd.arg(url);
         Ok(Self {
             running: start(browser, cmd)?,
+            profile,
             orders: None,
             playing: Arc::default(),
             blocked: Blocked::default(),
@@ -427,7 +430,8 @@ impl Session {
             });
             tx
         });
-        Ok(Self { running, orders, playing, blocked, block_ads, resting, google })
+        Ok(Self { running,
+            profile, orders, playing, blocked, block_ads, resting, google })
     }
 
     /// Falso si el navegador no usa DevTools (Firefox): se maneja como un programa.
@@ -498,8 +502,13 @@ impl Session {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        // Sin DevTools solo queda la señal del sistema: un disco lento tarda en guardar la sesión
-        self.running.close_within(Duration::from_secs(if self.orders.is_none() { 12 } else { 3 }));
+        // La señal va solo al navegador: si la reciben también sus procesos hijos, terminan antes
+        // de guardar las cookies y se pierde la sesión recién iniciada
+        #[cfg(target_os = "linux")]
+        close_profile(&self.profile);
+        #[cfg(not(target_os = "linux"))]
+        self.running.ask_to_close(SAVING);
+        self.running.close();
     }
 }
 
@@ -516,32 +525,44 @@ async fn endpoint(port_file: &Path) -> Result<String, Error> {
     Err("el navegador no abrió su puerto de control".into())
 }
 
-/// Si ORVIA se cerró de golpe, su navegador puede seguir abierto con este perfil: uno nuevo le
-/// pasaría la página y terminaría, y el teléfono se quedaría sin nada que controlar.
+/// Tiempo para que el navegador guarde el perfil al cerrarse, también en un disco lento.
+const SAVING: Duration = Duration::from_secs(15);
+
+/// Navegador principal, sin sus procesos hijos, que está usando este perfil.
 #[cfg(target_os = "linux")]
-fn close_leftover(profile: &Path) {
-    // El navegador deja aquí un enlace «equipo-pid»
-    let Some(pid) = fs::read_link(profile.join("SingletonLock"))
-        .ok()
-        .and_then(|lock| lock.to_str()?.rsplit('-').next()?.parse::<libc::pid_t>().ok())
-        .filter(|pid| *pid > 1)
-    else {
-        return;
-    };
-    // El número puede ser ya de otro programa
-    let ours = || {
-        fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|line| {
-            String::from_utf8_lossy(&line).split('\0').any(|arg| arg == format!("--user-data-dir={}", profile.display()))
-        })
-    };
-    for signal in [libc::SIGTERM, libc::SIGKILL] {
-        if !ours() {
-            return;
+fn browser_of(profile: &Path) -> Option<libc::pid_t> {
+    // El navegador deja aquí un enlace «equipo-pid». Con Flatpak, ese pid es el de dentro del
+    // aislamiento: el último de `NSpid`
+    let lock = fs::read_link(profile.join("SingletonLock")).ok()?;
+    let inner = lock.to_str()?.rsplit('-').next()?.to_owned();
+    // Chromium reescribe su línea de órdenes y separa los argumentos con espacios, no con ceros
+    let ours = format!("--user-data-dir={} ", profile.display());
+    fs::read_dir("/proc").ok()?.flatten().find_map(|entry| {
+        let pid = entry.file_name().to_str()?.parse::<libc::pid_t>().ok().filter(|pid| *pid > 1)?;
+        // El número puede ser ya de otro programa
+        let line = fs::read(entry.path().join("cmdline")).ok()?;
+        if !format!("{} ", String::from_utf8_lossy(&line).replace('\0', " ")).contains(&ours) {
+            return None;
         }
+        let status = fs::read_to_string(entry.path().join("status")).ok()?;
+        let ids = status.lines().find_map(|l| l.strip_prefix("NSpid:"))?;
+        (ids.split_whitespace().last() == Some(inner.as_str())).then_some(pid)
+    })
+}
+
+/// Cierra el navegador que usa este perfil y espera a que lo guarde. También sirve si ORVIA se
+/// cerró de golpe y lo dejó abierto: uno nuevo le pasaría la página y terminaría, y el teléfono
+/// se quedaría sin nada que controlar.
+#[cfg(target_os = "linux")]
+fn close_profile(profile: &Path) {
+    for (signal, limit) in [(libc::SIGTERM, SAVING), (libc::SIGKILL, Duration::from_secs(3))] {
+        let Some(pid) = browser_of(profile) else { return };
         // SAFETY: solo envía una señal al navegador que ORVIA abrió con este perfil
         unsafe { libc::kill(pid, signal) };
-        for _ in 0..30 {
-            if !ours() {
+        let start = Instant::now();
+        while start.elapsed() < limit {
+            // Un proceso terminado y sin recoger ya no tiene `cmdline`
+            if fs::read(format!("/proc/{pid}/cmdline")).map_or(true, |line| line.is_empty()) {
                 return;
             }
             std::thread::sleep(Duration::from_millis(100));
@@ -1202,14 +1223,58 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Una sesión recién iniciada sigue ahí al volver a abrir, sin esperar a que el navegador
+    /// guarde por su cuenta.
+    #[cfg(unix)]
+    #[ignore = "abre un Chromium real"]
+    #[tokio::test(flavor = "multi_thread")]
+    async fn keeps_a_fresh_sign_in() {
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let bin = std::env::var("ORVIA_TEST_BROWSER").expect("falta ORVIA_TEST_BROWSER");
+        let server = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", server.local_addr().unwrap());
+        let (tx, mut seen) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            while let Ok((mut stream, _)) = server.accept().await {
+                let mut buf = vec![0; 4096];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                if request.starts_with("GET / ") {
+                    let _ = tx.send(request.contains("sesion=1"));
+                }
+                let _ = stream.write_all(b"HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
+                    Set-Cookie: sesion=1; Max-Age=999999; HttpOnly\r\nContent-Length: 4\r\nConnection: close\r\n\r\nhola").await;
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("orvia-signin-{}", std::process::id()));
+        let args = ["--headless=new", "--no-sandbox"];
+        let launch = std::iter::once(bin).chain(args.map(String::from)).collect();
+        let browser = found("Chromium", launch, None);
+        for signed_in in [false, true] {
+            let mut session = Session::open_to_sign_in(&browser, &dir, &url, false).unwrap();
+            let sent = timeout(Duration::from_secs(20), seen.recv()).await.unwrap().unwrap();
+            assert_eq!(sent, signed_in);
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            tokio::task::spawn_blocking(move || session.close()).await.unwrap();
+        }
+        fs::remove_dir_all(dir).unwrap();
+    }
+
     #[cfg(target_os = "linux")]
     #[test]
     fn closes_only_its_own_leftover() {
         let dir = std::env::temp_dir().join(format!("orvia-leftover-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
-        for (profile, closed) in [(dir.join("otro"), false), (dir.clone(), true)] {
+        let own = dir.display().to_string();
+        for (args, closed) in [
+            (vec![format!("--user-data-dir={own}/otro")], false),
+            (vec![format!("--user-data-dir={own}-music --kiosk")], false),
+            (vec![format!("--user-data-dir={own}")], true),
+            (vec![format!("brave --user-data-dir={own} --kiosk")], true),
+        ] {
             let mut browser = std::process::Command::new("sh")
-                .args(["-c", "read x", "sh", &format!("--user-data-dir={}", profile.display())])
+                .args(["-c", "read x", "sh"])
+                .args(args)
                 .stdin(std::process::Stdio::piped())
                 .spawn()
                 .unwrap();
@@ -1218,7 +1283,7 @@ mod tests {
             let lock = dir.join("SingletonLock");
             let _ = fs::remove_file(&lock);
             std::os::unix::fs::symlink(format!("mi-equipo-{}", browser.id()), &lock).unwrap();
-            close_leftover(&dir);
+            close_profile(&dir);
             assert_eq!(browser.try_wait().unwrap().is_some(), closed);
             let _ = browser.kill();
             let _ = browser.wait();

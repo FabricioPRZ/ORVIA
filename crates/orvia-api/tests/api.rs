@@ -33,10 +33,6 @@ impl Tv for Fake {
     fn sign_in(&self, _: bool) -> Result<(), String> {
         Ok(())
     }
-    fn power_off(&self, _: Option<u32>) -> Result<(), String> {
-        Ok(())
-    }
-    fn spin(&self, _: Vec<String>) {}
     fn show_ambient(&self) {}
     fn close_music(&self) {}
     fn programs(&self) -> Vec<Program> {
@@ -115,11 +111,6 @@ async fn validates_home_and_manages_photos() {
     assert_eq!(fake.saved.lock().unwrap().as_ref().unwrap().note, "hola");
 
     for (path, body, status) in [
-        ("/api/spin", r#"{"options":["Coco","Up"]}"#, "204"),
-        ("/api/spin", r#"{"options":["Coco"]}"#, "422"),
-        ("/api/power", r#"{"minutes":30}"#, "204"),
-        ("/api/power", r#"{"minutes":null}"#, "204"),
-        ("/api/power", r#"{"minutes":9999}"#, "422"),
         ("/api/sign-in", r#"{"on":true}"#, "204"),
     ] {
         let line = format!("POST {path}");

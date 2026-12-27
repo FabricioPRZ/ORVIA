@@ -265,7 +265,17 @@ Es el equipo para el que se está afinando ORVIA:
 | Memoria | 6 GB | Suficiente con un escritorio ligero |
 | Disco | Mecánico, 298 GB | Es el freno principal; un SSD es la mejor mejora |
 | Sistema | Debian 13 con XFCE, en X11 | El recomendado para ella |
-| Cable | High Speed HDMI, si su modelo tiene salida HDMI | Imagen y sonido en uno. Si solo tiene VGA, convertidor activo y cable de 3,5 mm |
+| Salida de video | VGA | No lleva sonido: hace falta un cable de audio aparte |
+
+Qué comprar para ella, según la TV:
+
+- **Si la TV tiene entrada VGA («PC IN»):** un cable VGA macho a macho y uno de audio de 3,5 mm a 3,5 mm.
+  Es lo más barato y no necesita convertidor.
+- **Si la TV solo tiene HDMI:** un convertidor activo **de VGA a HDMI** con entrada de audio y corriente
+  por USB, un cable de audio de 3,5 mm a 3,5 mm (muchos convertidores lo incluyen) y un cable High Speed HDMI.
+
+En los dos casos el audio sale por la conexión de audífonos de la laptop, así que en
+[la salida de sonido](#5-conecta-el-sonido) hay que elegir los audífonos o el audio analógico, no HDMI.
 
 ## Si algo falla
 

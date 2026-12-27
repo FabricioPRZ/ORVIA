@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { Cinema } from "./Cinema";
 import { Dock } from "./Dock";
 import { RemoteCard } from "./RemoteCard";
+import { Settings, Updating } from "./Settings";
 import { image, type RemoteInfo, type TvState } from "./tv";
 import { useAdaptiveGlass } from "./useAdaptiveGlass";
 import { useSpatialNavigation } from "./useSpatialNavigation";
@@ -18,6 +19,7 @@ export default function App() {
   const [version, setVersion] = useState("");
   const [panel, setPanel] = useState<"settings" | "cine" | null>(null);
   const [notice, setNotice] = useState("");
+  const [updating, setUpdating] = useState("");
   useSpatialNavigation();
   useRemoteCommands();
   useAdaptiveGlass(wallpaper);
@@ -35,7 +37,12 @@ export default function App() {
   useEffect(() => {
     loadState();
     loadWallpaper();
-    invoke<{ version: string }>("app_info").then((i) => setVersion(i.version)).catch(console.error);
+    invoke<{ version: string }>("app_info").then((i) => {
+      setVersion(i.version);
+      const last = localStorage.getItem("version");
+      if (last && last !== i.version) setNotice(`ORVIA se actualizó a la versión ${i.version}`);
+      localStorage.setItem("version", i.version);
+    }).catch(console.error);
     const tick = () => {
       setNow(new Date());
       invoke<RemoteInfo>("remote_info").then(setRemote).catch(() => setRemote(null));
@@ -70,6 +77,13 @@ export default function App() {
     invoke("launch", { id }).catch((e) => setNotice(String(e)));
   };
 
+  const install = (next: string) => {
+    setPanel(null);
+    setUpdating(next);
+    // Si sale bien, ORVIA se reinicia y no hay respuesta
+    invoke("install_update").catch((e) => { setUpdating(""); setNotice(String(e)); });
+  };
+
   // Al cerrar un panel, el foco vuelve a la app desde la que se abrió
   const origin = useRef<HTMLElement | null>(null);
   const wasOpen = useRef(false);
@@ -86,24 +100,15 @@ export default function App() {
     return () => document.removeEventListener("focusin", remember);
   }, []);
 
+  if (updating) return <Updating version={updating} />;
+
   return (
     <main className={panel === "cine" ? "dimmed" : ""} style={wallpaper ? { backgroundImage: `url(${wallpaper})` } : undefined}>
       {panel !== "cine" && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} message={tv?.message ?? null} />}
       {tv && panel !== "cine" && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
       {tv && panel === "cine" && <Cinema catalog={tv.catalog} onOpen={open} />}
-      {panel === "settings" && (
-        <section className="glass panel">
-          <h2>Ajustes</h2>
-          <p>
-            {tv?.browser
-              ? `Las apps web se abren en ${tv.browser.name}${tv.browser.drm ? "" : ", que no admite Netflix ni similares"}.`
-              : "Instala Brave para abrir apps web."}
-            {" "}Lo demás se cambia desde el teléfono.
-          </p>
-          <button autoFocus onClick={() => invoke("toggle_fullscreen").catch(console.error)}>Pantalla completa</button>
-          <button onClick={() => setPanel(null)}>Cerrar</button>
-          <p className="version">ORVIA {version}</p>
-        </section>
+      {panel === "settings" && tv && (
+        <Settings browser={tv.browser} version={version} onUpdate={install} onError={setNotice} onClose={() => setPanel(null)} />
       )}
       {notice && <div className="glass notice" role="status">{notice}</div>}
       {tv && panel !== "cine" && (

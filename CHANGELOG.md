@@ -1,5 +1,9 @@
 # Cambios
 
+## 0.5.0 — 2026-12-26
+- Ajustes busca actualizaciones, pregunta antes de instalar y muestra una pantalla de espera.
+- `orvia-tv` deja un equipo Linux como TV: entra sin contraseña y abre ORVIA.
+
 ## 0.4.0 — 2026-12-26
 - Bloqueador de anuncios propio, con listas en español, y cierre de ventanas que se abren solas.
 - Las páginas caídas o trabadas se recuperan, y Brave ya no reabre detrás las anteriores.

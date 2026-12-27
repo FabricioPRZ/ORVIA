@@ -37,11 +37,10 @@ En Ubuntu, Debian, Mint y derivados:
 curl -fsSL https://raw.githubusercontent.com/FabricioPRZ/ORVIA/main/install.sh | sudo sh
 ```
 
-También instala Brave si falta. Para actualizar:
+También instala Brave si falta. Para actualizar, en la TV: Ajustes › Buscar actualizaciones.
 
-```sh
-sudo apt update && sudo apt upgrade
-```
+Para que un equipo dedicado entre sin contraseña y abra ORVIA al encenderse, usa
+[`sudo orvia-tv on`](docs/INSTALAR.md#usar-el-equipo-solo-como-tv).
 
 Para Windows, macOS, Fedora y otros Linux, descarga el archivo de la
 [última versión](https://github.com/FabricioPRZ/ORVIA/releases/latest) y sigue la

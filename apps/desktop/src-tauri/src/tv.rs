@@ -7,6 +7,7 @@ use orvia_system::{
     native::Native,
     network::{Network, Wifi},
     programs::{self, Program},
+    update,
 };
 use serde_json::{Value, json};
 use std::{
@@ -465,4 +466,28 @@ pub async fn wallpaper(app: AppHandle) -> Result<tauri::ipc::Response, String> {
 #[tauri::command]
 pub fn media(tv: tauri::State<SharedTv>, action: Media) {
     tv.media(action);
+}
+
+/// Verdadero si ORVIA puede actualizarse sola; si no, se ofrece la descarga.
+#[tauri::command]
+pub fn can_update() -> bool {
+    update::managed()
+}
+
+/// Instala la versión nueva y reinicia ORVIA.
+#[tauri::command]
+pub async fn install_update(app: AppHandle) -> Result<(), String> {
+    run(app, |tv| {
+        update::install().map_err(|e| {
+            tracing::warn!("actualizar: {e}");
+            "No se pudo actualizar. Revisa la conexión y vuelve a intentarlo.".to_owned()
+        })?;
+        tv.app.restart()
+    })
+    .await?
+}
+
+#[tauri::command]
+pub fn open_download() -> Result<(), String> {
+    update::open_download().map_err(|e| format!("No se pudo abrir la descarga: {e}"))
 }

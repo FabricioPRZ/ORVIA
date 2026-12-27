@@ -8,7 +8,7 @@
 - [ ] Medir de nuevo memoria, CPU y arranque; las cifras actuales son de la v0.1.0.
 
 ## Funciones
-- [ ] Arranque automático al encender el equipo.
+- [ ] Arranque automático en Windows, macOS y Fedora; en Debian y Ubuntu lo hace `orvia-tv`.
 - [ ] ORVIA Studio y cambio de tema: en pausa; el tema queda fijo en liquid-glass.
 - [ ] Perfil Lite sin desenfoque, para equipos modestos.
 - [ ] Instalar Brave en macOS.

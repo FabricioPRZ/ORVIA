@@ -11,12 +11,36 @@ instala también. Solo hay paquetes para equipos de 64 bits (amd64).
 
 | Para | Comando |
 |---|---|
-| Actualizar | `sudo apt update && sudo apt upgrade` |
+| Actualizar | En la TV, Ajustes › Buscar actualizaciones, o `sudo apt update && sudo apt upgrade` |
 | Instalar sin Brave | `curl -fsSL https://raw.githubusercontent.com/FabricioPRZ/ORVIA/main/install.sh \| sudo ORVIA_SKIP_BRAVE=1 sh` |
 | Desinstalar | `sudo apt remove orvia && sudo rm /etc/apt/sources.list.d/orvia.list` |
 
 Los paquetes llegan por HTTPS desde los lanzamientos de GitHub y no llevan firma GPG propia. Tus
 datos se conservan al desinstalar; están en la carpeta que indica [Tus datos](#tus-datos).
+
+## Usar el equipo solo como TV
+
+En Debian, Ubuntu y derivados con GNOME, KDE, XFCE u otro escritorio que use GDM, SDDM o LightDM:
+
+```sh
+sudo orvia-tv on
+sudo reboot
+```
+
+Si `sudo` no funciona, entra antes como administrador con `su -` y ejecuta `orvia-tv on USUARIO`.
+
+Desde entonces el equipo entra solo en tu usuario, abre ORVIA a pantalla completa, no se bloquea ni
+se suspende, y no pide contraseña para instalar, actualizar ni administrar nada. Tu contraseña sigue
+existiendo. Para volver a como estaba: `sudo orvia-tv off`.
+
+> [!WARNING]
+> Quien toque el equipo, o cualquier programa que se abra en él, tendrá control total. El control del
+> teléfono tampoco pide contraseña, así que lo mismo vale para quien esté en tu red. Úsalo solo en un
+> equipo dedicado a la TV y sin datos importantes.
+
+La primera vez tendrás que volver a iniciar sesión en Netflix, Spotify y las demás: Brave deja de
+guardar las sesiones en el llavero, que pediría la contraseña al arrancar. Por lo mismo, en este modo
+quedan menos protegidas en el disco.
 
 ## Otros sistemas
 
@@ -29,7 +53,7 @@ Descarga el archivo de la [última versión](https://github.com/FabricioPRZ/ORVI
 | Windows 10 y 11 | `.exe` (recomendado) o `.msi` | No está firmado: en el aviso de SmartScreen, «Más información › Ejecutar de todas formas» |
 | macOS | `.dmg` | No está firmado por Apple: la primera vez, Ajustes › Privacidad y seguridad › Abrir igualmente |
 
-Estos no se actualizan solos: descarga el archivo nuevo e instálalo encima.
+Aquí Ajustes › Buscar actualizaciones solo avisa y abre la descarga: instala el archivo nuevo encima.
 
 **Brave:** el `.exe` de Windows lo instala con `winget` si falta. Con el `.msi`, en macOS, en Fedora
 y con el AppImage hay que instalarlo a mano desde [brave.com](https://brave.com/download/).

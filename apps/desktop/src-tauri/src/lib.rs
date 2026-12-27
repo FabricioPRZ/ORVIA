@@ -84,7 +84,7 @@ fn setup(app: &mut App) -> Result<(), Box<dyn Error>> {
     if recovered {
         tracing::warn!("base de datos dañada: apartada y recuperada");
     }
-    if db.fullscreen()?
+    if (db.fullscreen()? || orvia_system::update::tv_mode())
         && let Some(window) = app.get_webview_window("main") {
             window.set_fullscreen(true)?;
         }
@@ -114,7 +114,10 @@ pub fn run() {
             tv::media,
             tv::photos,
             tv::photo,
-            tv::wallpaper
+            tv::wallpaper,
+            tv::can_update,
+            tv::install_update,
+            tv::open_download
         ])
         .build(tauri::generate_context!())
         .expect("error while running tauri application")

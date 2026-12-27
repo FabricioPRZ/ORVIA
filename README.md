@@ -15,7 +15,7 @@
   <a href="https://github.com/FabricioPRZ/ORVIA/actions/workflows/instaladores.yml"><img alt="Instaladores" src="https://github.com/FabricioPRZ/ORVIA/actions/workflows/instaladores.yml/badge.svg?branch=main"></a>
 </p>
 
-![Pantalla de inicio de ORVIA, con reloj, música y apps](docs/img/tv.jpg)
+![Pantalla de inicio de ORVIA, con reloj, pronóstico, música y apps](docs/img/inicio.jpg)
 
 ## Qué hace
 
@@ -30,7 +30,21 @@
 - **Modo TV:** en Debian y Ubuntu, el equipo enciende directo en ORVIA, sin contraseñas.
 - **Wi-Fi desde el teléfono:** en Linux, si la TV se queda sin red, crea la suya para que no pierdas el control.
 
-<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: Control, Apps y Pantalla" width="720"></p>
+## Cómo se ve
+
+### En la TV
+
+| Widgets donde quieras | Modo ambiente |
+| --- | --- |
+| ![Calendario, pronóstico, sol y luna, relojes del mundo, pendientes y cuenta regresiva](docs/img/widgets.jpg) | ![Fondo a pantalla completa con la hora y la canción que suena](docs/img/ambiente.jpg) |
+| **Cine: películas y series gratis** | **Ajustes** |
+| ![Sección Cine, con ViX, Pluto TV, Tubi, Plex, Canela.TV y cine clásico](docs/img/cine.jpg) | ![Ajustes, con la búsqueda de actualizaciones y el bloqueo de anuncios](docs/img/ajustes.jpg) |
+
+### En el teléfono
+
+<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: panel táctil y música, buscador, widgets y apps" width="860"></p>
+
+<p align="center"><sub>Panel táctil y música · Buscador · Widgets · Apps. Las capturas usan datos de ejemplo.</sub></p>
 
 ## Instalar
 

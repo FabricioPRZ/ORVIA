@@ -1,11 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { Cinema } from "./Cinema";
 import { Dock } from "./Dock";
 import { RemoteCard } from "./RemoteCard";
-import { image, type AppEntry, type RemoteInfo, type TvState } from "./tv";
+import { image, type RemoteInfo, type TvState } from "./tv";
 import { useAdaptiveGlass } from "./useAdaptiveGlass";
 import { useSpatialNavigation } from "./useSpatialNavigation";
-import { useChanged, useRemoteCommands } from "./useTvEvents";
+import { useChanged, useRemoteCommands, useSection } from "./useTvEvents";
 import { Widgets } from "./Widgets";
 import "./App.css";
 
@@ -15,7 +16,7 @@ export default function App() {
   const [remote, setRemote] = useState<RemoteInfo | null>(null);
   const [wallpaper, setWallpaper] = useState("");
   const [version, setVersion] = useState("");
-  const [settings, setSettings] = useState(false);
+  const [panel, setPanel] = useState<"settings" | "cine" | null>(null);
   const [notice, setNotice] = useState("");
   useSpatialNavigation();
   useRemoteCommands();
@@ -29,6 +30,7 @@ export default function App() {
   }, []);
   useChanged("state", loadState);
   useChanged("wallpaper", loadWallpaper);
+  useSection(useCallback((name: string) => { if (name === "cine") setPanel("cine"); }, []));
 
   useEffect(() => {
     loadState();
@@ -53,7 +55,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setSettings(false);
+      if (e.key === "Escape") setPanel(null);
       if (e.key === "F11" && !e.repeat) {
         e.preventDefault();
         invoke("toggle_fullscreen").catch(console.error);
@@ -63,39 +65,49 @@ export default function App() {
     return () => window.removeEventListener("keydown", onKey);
   }, []);
 
-  const open = (app: AppEntry) => {
-    setNotice(`Abriendo ${app.name}…`);
-    invoke("launch", { id: app.id }).catch((e) => setNotice(String(e)));
+  const open = (id: string, name: string) => {
+    if (id !== "cine") setNotice(`Abriendo ${name}…`);
+    invoke("launch", { id }).catch((e) => setNotice(String(e)));
   };
-  const closeSettings = () => setSettings(false);
 
-  // Al cerrar Ajustes, el foco vuelve a su botón
-  const opened = useRef(false);
+  // Al cerrar un panel, el foco vuelve a la app desde la que se abrió
+  const origin = useRef<HTMLElement | null>(null);
+  const wasOpen = useRef(false);
   useEffect(() => {
-    if (opened.current && !settings) document.querySelector<HTMLElement>(".dock .tile:last-child")?.focus();
-    opened.current = settings;
-  }, [settings]);
+    if (!panel && wasOpen.current) (origin.current ?? document.querySelector<HTMLElement>(".dock .tile"))?.focus();
+    wasOpen.current = !!panel;
+  }, [panel]);
+  useEffect(() => {
+    const remember = (e: FocusEvent) => {
+      const target = e.target as HTMLElement;
+      if (target.closest(".dock")) origin.current = target;
+    };
+    document.addEventListener("focusin", remember);
+    return () => document.removeEventListener("focusin", remember);
+  }, []);
 
   return (
-    <main style={wallpaper ? { backgroundImage: `url(${wallpaper})` } : undefined}>
-      <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} />
-      {tv && <Widgets home={tv.home} now={now} />}
-      {settings && (
+    <main className={panel === "cine" ? "dimmed" : ""} style={wallpaper ? { backgroundImage: `url(${wallpaper})` } : undefined}>
+      {panel !== "cine" && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} />}
+      {tv && panel !== "cine" && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
+      {tv && panel === "cine" && <Cinema catalog={tv.catalog} onOpen={open} />}
+      {panel === "settings" && (
         <section className="glass panel">
           <h2>Ajustes</h2>
-          <p>Versión {version}</p>
           <p>
             {tv?.browser
-              ? `Las apps web se abren en ${tv.browser.name}${tv.browser.drm ? "" : ", que no admite Netflix ni similares"}`
-              : "Instala Google Chrome o Edge para abrir apps web"}
+              ? `Las apps web se abren en ${tv.browser.name}${tv.browser.drm ? "" : ", que no admite Netflix ni similares"}.`
+              : "Instala Brave para abrir apps web."}
+            {" "}Lo demás se cambia desde el teléfono.
           </p>
           <button autoFocus onClick={() => invoke("toggle_fullscreen").catch(console.error)}>Pantalla completa</button>
-          <button onClick={closeSettings}>Cerrar</button>
+          <button onClick={() => setPanel(null)}>Cerrar</button>
+          <p className="version">ORVIA {version}</p>
         </section>
       )}
       {notice && <div className="glass notice" role="status">{notice}</div>}
-      {tv && (
-        <Dock apps={tv.home.apps} catalog={tv.catalog} inert={settings} onOpen={open} onSettings={() => setSettings(true)} />
+      {tv && panel !== "cine" && (
+        <Dock apps={tv.home.apps} catalog={tv.catalog} inert={!!panel} onOpen={open} onSettings={() => setPanel("settings")} />
       )}
     </main>
   );

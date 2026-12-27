@@ -33,7 +33,7 @@ pub fn launch(id: &str) -> io::Result<Running> {
     cmd.args(&program.launch[1..]);
     // El .desktop de Flatpak ejecuta `flatpak run … id`: se cierra por su identificador
     let is_flatpak = program.launch[0].ends_with("flatpak");
-    Running::spawn(cmd, is_flatpak.then(|| program.id.clone()))
+    Ok(Running::spawn(cmd, is_flatpak.then(|| program.id.clone()))?.launcher(program.name))
 }
 
 fn scan(root: &Path, dir: &Path, depth: usize, out: &mut Vec<Program>) {

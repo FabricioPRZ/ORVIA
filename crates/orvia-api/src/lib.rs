@@ -13,7 +13,7 @@ use axum::{
     routing::{delete, get, post, put},
 };
 use orvia_core::Home;
-pub use orvia_system::browser::Input;
+pub use orvia_system::browser::{Input, Media};
 use orvia_system::{network::Wifi, programs::Program};
 use qrcode::{QrCode, render::svg};
 use std::{
@@ -40,6 +40,9 @@ pub trait Tv: Send + Sync + 'static {
     fn state(&self) -> serde_json::Value;
     fn save_home(&self, home: Home) -> Result<(), String>;
     fn launch(&self, id: &str) -> Result<(), String>;
+    fn media(&self, action: Media);
+    /// Cierra la app de música que sigue sonando de fondo.
+    fn close_music(&self);
     fn programs(&self) -> Vec<Program>;
     fn install(&self, id: &str) -> Result<(), String>;
     fn networks(&self) -> Result<Vec<Wifi>, String>;
@@ -114,6 +117,10 @@ impl Server {
             .route("/api/state", get(routes::state))
             .route("/api/home", put(routes::save_home))
             .route("/api/launch", post(routes::launch))
+            .route("/api/media", post(routes::media).delete(routes::close_music))
+            .route("/api/wallpaper", post(images::choose))
+            .route("/wallpapers", get(images::presets))
+            .route("/wallpapers/{id}", get(images::preset))
             .route("/api/programs", get(routes::programs))
             .route("/api/install", post(routes::install))
             .route("/api/networks", get(routes::networks).post(routes::connect))

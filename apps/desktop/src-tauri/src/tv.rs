@@ -1,9 +1,10 @@
-use orvia_api::{Change, Input, Tv, images};
-use orvia_core::{App, Home, Target, catalog};
+use orvia_api::{Change, Input, Media, Tv, images};
+use orvia_core::{App, Home, Kind as AppKind, Target, catalog};
 use orvia_database::Database;
 use orvia_system::{
     Running,
-    browser::{self, Session},
+    browser::{self, Playing, Session},
+    native::Native,
     network::{Network, Wifi},
     programs::{self, Program},
 };
@@ -41,9 +42,15 @@ impl Open {
             Kind::Program(p) => p.close(),
         }
     }
-    fn controllable(&self) -> bool {
-        matches!(&self.kind, Kind::Web(s) if s.controllable())
-    }
+}
+
+/// App de música: sigue sonando, minimizada, al volver al inicio.
+struct Music {
+    id: String,
+    name: String,
+    session: Session,
+    front: bool,
+    playing: Option<Playing>,
 }
 
 /// Estado compartido entre la pantalla y los teléfonos.
@@ -53,6 +60,8 @@ pub struct TvState {
     pub db: Mutex<Database>,
     pub network: Network,
     open: Mutex<Option<Open>>,
+    music: Mutex<Option<Music>>,
+    native: Native,
     /// Instalaciones por id del catálogo: `None` en curso, `Some` con el error.
     installs: Mutex<HashMap<String, Option<String>>>,
     changes: watch::Sender<()>,
@@ -80,6 +89,8 @@ impl TvState {
             db: Mutex::new(db),
             network: Network::default(),
             open: Mutex::default(),
+            music: Mutex::default(),
+            native: Native::default(),
             installs: Mutex::default(),
             changes: watch::channel(()).0,
         }))
@@ -101,9 +112,77 @@ impl TvState {
         let open = lock(&self.open).take();
         if let Some(mut open) = open {
             open.close();
+        }
+        self.hide_music();
+        self.notify("state");
+        self.show();
+    }
+
+    fn hide_music(&self) {
+        if let Some(music) = lock(&self.music).as_mut().filter(|m| m.front) {
+            music.session.hide(true);
+            music.front = false;
+        }
+    }
+
+    pub fn close_music(&self) {
+        let music = lock(&self.music).take();
+        if let Some(mut music) = music {
+            music.session.close();
             self.notify("state");
         }
-        self.show();
+    }
+
+    /// Actualiza lo que suena. Verdadero si algo cambió.
+    fn refresh_music(&self) -> bool {
+        let mut slot = lock(&self.music);
+        let Some(music) = slot.as_mut() else { return false };
+        if !music.session.is_alive() {
+            *slot = None;
+            return true;
+        }
+        let playing = music.session.playing();
+        let changed = playing != music.playing;
+        music.playing = playing;
+        changed
+    }
+
+    fn open_web(&self, app: App, url: &str) -> Result<(), String> {
+        let browser = browser::detect().ok_or("Instala Brave para abrir las apps web")?;
+        let entry = catalog().iter().find(|e| e.id == app.id);
+        let is_music = entry.is_some_and(|e| e.kind == Some(AppKind::Music));
+        let failed = |e| format!("No se pudo abrir {}: {e}", app.name);
+        if !is_music {
+            // La música se pausa para no mezclarse con el video
+            if let Some(music) = lock(&self.music).as_ref() {
+                music.session.media(Media::Pause);
+            }
+            self.hide_music();
+            let session = Session::open(&browser, &self.dir, url, false).map_err(failed)?;
+            self.set_open(Open { name: app.name, kind: Kind::Web(session) });
+            return Ok(());
+        }
+        if let Some(music) = lock(&self.music).as_mut()
+            && music.id == app.id && music.session.is_alive() {
+                music.session.hide(false);
+                music.front = true;
+                return Ok(());
+            }
+        self.close_music();
+        let session = Session::open(&browser, &self.dir, url, true).map_err(failed)?;
+        let music = Music { id: app.id, name: app.name, session, front: true, playing: None };
+        let other = lock(&self.music).replace(music);
+        if let Some(mut other) = other {
+            other.session.close();
+        }
+        Ok(())
+    }
+
+    fn set_open(&self, open: Open) {
+        let other = lock(&self.open).replace(open);
+        if let Some(mut other) = other {
+            other.close(); // dos teléfonos abrieron algo a la vez
+        }
     }
 
     fn finish_install(&self, id: &str, flatpak: &str, name: &str, result: std::io::Result<()>) {
@@ -147,8 +226,11 @@ impl SharedTv {
                     }
                     ended
                 };
-                if ended {
+                let music = self.refresh_music();
+                if ended || music {
                     self.notify("state");
+                }
+                if ended {
                     self.show();
                 }
             }
@@ -182,25 +264,43 @@ impl Tv for SharedTv {
             tauri::async_runtime::spawn_blocking(move || tv.close_app());
             return;
         }
+        if matches!(input, Input::VolumeUp | Input::VolumeDown | Input::Mute) {
+            #[cfg(target_os = "linux")]
+            tauri::async_runtime::spawn_blocking(move || orvia_system::native::volume(&input));
+            #[cfg(not(target_os = "linux"))]
+            self.native.send(input);
+            return;
+        }
         match &*lock(&self.open) {
-            Some(Open { kind: Kind::Web(session), .. }) => session.send(input),
-            Some(_) => {}
-            None => {
-                let _ = self.app.emit("remote-command", input);
-            }
+            Some(Open { kind: Kind::Web(session), .. }) if session.controllable() => session.send(input),
+            Some(_) => self.native.send(input),
+            None => match &*lock(&self.music) {
+                Some(music) if music.front => music.session.send(input),
+                _ => {
+                    let _ = self.app.emit("remote-command", input);
+                }
+            },
         }
     }
 
     fn state(&self) -> Value {
         let home = lock(&self.db).home().unwrap_or_default();
-        let open = lock(&self.open)
-            .as_ref()
-            .map(|o| json!({ "name": o.name, "controllable": o.controllable() }));
+        let mut open = lock(&self.open).as_ref().map(|o| {
+            let web = matches!(&o.kind, Kind::Web(s) if s.controllable());
+            json!({ "name": o.name, "controllable": web || self.native.ready() })
+        });
+        let music = lock(&self.music).as_ref().map(|m| {
+            if m.front && open.is_none() {
+                open = Some(json!({ "name": m.name, "controllable": true, "music": true }));
+            }
+            json!({ "app": m.name, "id": m.id, "now": m.playing })
+        });
         json!({
             "home": home,
             "catalog": catalog(),
             "browser": browser::detect(),
             "open": open,
+            "music": music,
             "canInstall": programs::can_install(),
             "installs": *lock(&self.installs),
             "wifi": self.network.available() || self.network.hotspot().is_some(),
@@ -216,26 +316,40 @@ impl Tv for SharedTv {
 
     fn launch(&self, id: &str) -> Result<(), String> {
         let home = lock(&self.db).home().map_err(|e| e.to_string())?;
-        let app = home.apps.into_iter().find(|a| a.id == id).ok_or("la app ya no está en la fila")?;
+        // Lo de Cine se abre sin estar en la fila; los programas sí deben estar añadidos
+        let from_catalog = || catalog().iter().find(|e| e.id == id && e.flatpak.is_none());
+        let app = home.apps.into_iter().find(|a| a.id == id);
+        let app = app.or_else(|| from_catalog().and_then(App::from_catalog)).ok_or("la app ya no existe")?;
         let previous = lock(&self.open).take();
         if let Some(mut previous) = previous {
             previous.close();
         }
-        let kind = match &app.target {
-            Target::Web(url) => {
-                let browser = browser::detect()
-                    .ok_or("Instala Google Chrome, Edge o Firefox para abrir accesos web")?;
-                Session::open(&browser, &self.dir, url).map(Kind::Web)
+        match app.target.clone() {
+            Target::Section(section) => {
+                self.hide_music();
+                self.show();
+                let _ = self.app.emit("section", section);
             }
-            Target::Program(id) => programs::launch(id).map(Kind::Program),
-        }
-        .map_err(|e| format!("No se pudo abrir {}: {e}", app.name))?;
-        let other = lock(&self.open).replace(Open { name: app.name, kind });
-        if let Some(mut other) = other {
-            other.close(); // dos teléfonos abrieron algo a la vez
+            Target::Web(url) => self.open_web(app, &url)?,
+            Target::Program(id) => {
+                self.hide_music();
+                let program = programs::launch(&id)
+                    .map_err(|e| format!("No se pudo abrir {}: {e}", app.name))?;
+                self.set_open(Open { name: app.name, kind: Kind::Program(program) });
+            }
         }
         self.notify("state");
         Ok(())
+    }
+
+    fn media(&self, action: Media) {
+        if let Some(music) = &*lock(&self.music) {
+            music.session.media(action);
+        }
+    }
+
+    fn close_music(&self) {
+        self.0.close_music();
     }
 
     fn programs(&self) -> Vec<Program> {
@@ -317,9 +431,13 @@ pub async fn photo(app: AppHandle, id: u64) -> Result<tauri::ipc::Response, Stri
     Ok(tauri::ipc::Response::new(bytes.unwrap_or_default()))
 }
 
-/// Bytes vacíos si todavía no hay foto.
 #[tauri::command]
 pub async fn wallpaper(app: AppHandle) -> Result<tauri::ipc::Response, String> {
-    let bytes = run(app, |tv| std::fs::read(images::wallpaper_path(&tv.dir))).await?;
-    Ok(tauri::ipc::Response::new(bytes.unwrap_or_default()))
+    let bytes = run(app, |tv| images::wallpaper_bytes(&tv.dir)).await?;
+    Ok(tauri::ipc::Response::new(bytes))
+}
+
+#[tauri::command]
+pub fn media(tv: tauri::State<SharedTv>, action: Media) {
+    tv.media(action);
 }

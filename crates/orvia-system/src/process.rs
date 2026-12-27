@@ -2,12 +2,20 @@ use std::{
     io,
     path::Path,
     process::{Child, Command, Stdio},
+    time::{Duration, Instant},
 };
 
 /// Un programa abierto por ORVIA. Al cerrarlo caen también sus procesos hijos.
 pub struct Running {
     child: Child,
     flatpak: Option<String>,
+    started: Instant,
+    /// Un lanzador puede terminar enseguida y dejar el programa abierto (Windows, Steam…).
+    launcher: bool,
+    detached: bool,
+    /// Nombre con el que macOS puede cerrar la app.
+    #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+    app_name: Option<String>,
 }
 
 pub(crate) fn command(program: impl AsRef<Path>) -> Command {
@@ -45,18 +53,48 @@ impl Running {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        Ok(Self { child: command.spawn()?, flatpak })
+        Ok(Self {
+            child: command.spawn()?,
+            flatpak,
+            started: Instant::now(),
+            launcher: false,
+            detached: false,
+            app_name: None,
+        })
+    }
+
+    pub(crate) fn launcher(mut self, app_name: String) -> Self {
+        self.launcher = true;
+        self.app_name = Some(app_name);
+        self
     }
 
     pub fn is_alive(&mut self) -> bool {
-        matches!(self.child.try_wait(), Ok(None))
+        if self.detached {
+            return true;
+        }
+        match self.child.try_wait() {
+            Ok(None) => true,
+            // explorer.exe devuelve 1 aunque abra bien el programa
+            Ok(Some(status)) if self.launcher && (status.success() || cfg!(windows)) => {
+                self.detached = self.started.elapsed() < Duration::from_secs(5);
+                self.detached
+            }
+            _ => false,
+        }
     }
 
     pub fn close(&mut self) {
         if let Some(id) = &self.flatpak {
             let _ = command("flatpak").args(["kill", id]).status();
         }
-        if !self.is_alive() {
+        #[cfg(target_os = "macos")]
+        if let Some(name) = &self.app_name {
+            let quit = format!("quit app \"{}\"", name.replace(['"', '\\'], ""));
+            let _ = command("/usr/bin/osascript").args(["-e", &quit]).status();
+        }
+        // Sin proceso propio que cerrar: basta con volver a la pantalla de ORVIA
+        if !self.is_alive() || self.detached {
             return;
         }
         #[cfg(unix)]
@@ -68,7 +106,7 @@ impl Running {
                 if !self.is_alive() {
                     return;
                 }
-                std::thread::sleep(std::time::Duration::from_millis(100));
+                std::thread::sleep(Duration::from_millis(100));
             }
             // SAFETY: igual que arriba; el proceso aún no se ha recogido
             unsafe { libc::killpg(group, libc::SIGKILL) };

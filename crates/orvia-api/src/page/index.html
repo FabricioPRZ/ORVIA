@@ -3,72 +3,93 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-<meta name="theme-color" content="#0f1416">
+<meta name="theme-color" content="#0b1214">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="ORVIA">
 <title>ORVIA</title>
 <link rel="stylesheet" href="/page.css">
 </head>
 <body>
-<header><h1>ORVIA</h1><p id="status" role="status">Conectando…</p></header>
+<header><h1>Control</h1><p id="status" role="status">Conectando…</p></header>
 
 <main>
 <section id="control">
-  <p id="open" class="card" hidden></p>
-  <div id="pad">
-    <button data-c="back">Atrás</button><button data-c="up" aria-label="Arriba">▲</button><button data-c="home">Inicio</button>
-    <button data-c="left" aria-label="Izquierda">◀</button><button data-c="select" class="main">OK</button><button data-c="right" aria-label="Derecha">▶</button>
-    <span></span><button data-c="down" aria-label="Abajo">▼</button><button data-c="play" id="play" aria-label="Reproducir o pausar">▶❚❚</button>
+  <div id="open" class="row card" hidden><span></span><button data-c="home">Cerrar</button></div>
+  <div id="player" class="card" hidden>
+    <img id="art" alt=""><div><b id="song"></b><small id="artist"></small></div>
+    <div class="keys"><button data-m="previous" aria-label="Anterior"><svg viewBox="0 0 24 24"><path d="M7 6v12M18 6.5v11L9.5 12Z"/></svg></button><button data-m="toggle" id="toggle"><svg viewBox="0 0 24 24"><path/></svg></button><button data-m="next" aria-label="Siguiente"><svg viewBox="0 0 24 24"><path d="M17 6v12M6 6.5v11L14.5 12Z"/></svg></button><button id="stop" aria-label="Cerrar música"><svg viewBox="0 0 24 24"><path d="M7 7l10 10M17 7 7 17"/></svg></button></div>
   </div>
-  <div id="mouse" hidden>
-    <div id="track">Desliza para mover el puntero, toca para hacer clic y usa dos dedos para bajar</div>
-    <form id="type"><input name="text" maxlength="200" placeholder="Escribir en la TV" autocomplete="off" autocapitalize="none"><button>Enviar</button><button type="button" data-c="backspace" aria-label="Borrar">⌫</button></form>
+
+  <div id="surface">
+    <div id="track" aria-label="Panel táctil"><p></p></div>
+    <div id="pad" hidden>
+      <button data-c="up" aria-label="Arriba"><svg viewBox="0 0 24 24"><path d="M6 15l6-6 6 6"/></svg></button><button data-c="left" aria-label="Izquierda"><svg viewBox="0 0 24 24"><path d="M15 6l-6 6 6 6"/></svg></button><button data-c="select" class="ok">OK</button><button data-c="right" aria-label="Derecha"><svg viewBox="0 0 24 24"><path d="M9 6l6 6-6 6"/></svg></button><button data-c="down" aria-label="Abajo"><svg viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></svg></button>
+    </div>
   </div>
-  <h2>Abrir</h2>
+  <div class="segments" role="group" aria-label="Tipo de control"><button data-mode="track" aria-pressed="true">Panel táctil</button><button data-mode="pad" aria-pressed="false">Flechas</button></div>
+
+  <div class="round">
+    <button data-c="back"><svg viewBox="0 0 24 24"><path d="M10 6l-6 6 6 6M4 12h11a5 5 0 0 1 5 5v1"/></svg>Atrás</button>
+    <button data-c="home"><svg viewBox="0 0 24 24"><path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1Z"/></svg>Inicio</button>
+    <button data-c="play"><svg viewBox="0 0 24 24"><path d="M5 6v12l8-6ZM16.5 6v12M20 6v12"/></svg>Pausa</button>
+    <button id="keyboard" aria-expanded="false"><svg viewBox="0 0 24 24"><path d="M4 6h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V7a1 1 0 0 1 1-1ZM7 10h.01M11 10h.01M15 10h.01M8 14h8"/></svg>Teclado</button>
+    <button data-c="volumedown"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5ZM16 12h5"/></svg>Bajar</button>
+    <button data-c="mute"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5ZM16 10l4.5 4.5M20.5 10 16 14.5"/></svg>Silencio</button>
+    <button data-c="volumeup"><svg viewBox="0 0 24 24"><path d="M4 9.5v5h3.5L12 18V6L7.5 9.5ZM16 12h5M18.5 9.5v5"/></svg>Subir</button>
+  </div>
+  <form id="type" hidden><input name="text" maxlength="200" placeholder="Escribir en la TV" autocomplete="off" autocapitalize="none" enterkeyhint="send"><button>Enviar</button><button type="button" data-c="backspace" aria-label="Borrar">⌫</button><button type="button" data-c="select" aria-label="Intro">↵</button></form>
+
+  <h2>Abrir en la TV</h2>
   <div id="launch" class="grid"></div>
 </section>
 
 <section id="apps" hidden>
   <p id="browser" class="card" hidden></p>
-  <h2>En la TV</h2><div id="mine" class="list"></div>
-  <h2>Accesos web</h2><div id="web" class="list"></div>
-  <details><summary>Añadir otra página</summary>
-    <form id="custom"><input name="name" maxlength="40" placeholder="Nombre" required><input name="url" maxlength="500" inputmode="url" autocapitalize="none" placeholder="ejemplo.com" required><button>Añadir</button></form>
-  </details>
-  <div id="installable"><h2>Programas para instalar</h2><div id="programs" class="list"></div></div>
-  <details id="found"><summary>Programas ya instalados en el equipo</summary><input id="filter" type="search" placeholder="Buscar"><div id="installed" class="list"></div></details>
+  <h2>Ancla una página web</h2>
+  <p class="hint">Cualquier página puede ser una app de tu TV.</p>
+  <form id="custom"><input name="url" maxlength="500" inputmode="url" autocapitalize="none" autocomplete="off" placeholder="ejemplo.com" required><input name="name" maxlength="40" placeholder="Nombre" required><button class="main">Anclar</button></form>
+  <h2>En tu TV</h2><div id="mine" class="list"></div>
+  <h2>Añadir</h2><div id="web" class="list"></div>
+  <div id="installable"><h2>Instalar programas</h2><div id="programs" class="list"></div></div>
+  <details id="found"><summary>Programas que ya tiene el equipo</summary><input id="filter" type="search" placeholder="Buscar"><div id="installed" class="list"></div></details>
 </section>
 
-<section id="widgets" hidden>
-  <h2>Mostrar en la TV</h2><div id="kinds" class="list"></div>
-  <h2>Ciudad del clima</h2><p id="city"></p>
-  <form id="search"><input name="q" maxlength="80" placeholder="Buscar ciudad" required><button>Buscar</button></form>
-  <div id="cities" class="list"></div>
-  <h2>Nota</h2>
-  <form id="note"><textarea name="note" maxlength="300" rows="3"></textarea><button>Guardar nota</button></form>
-  <h2>Fotos del widget</h2>
-  <label class="button">Añadir fotos<input id="photos" type="file" accept="image/*" multiple hidden></label>
-  <div id="thumbs"></div>
-</section>
-
-<section id="wall" hidden>
-  <h2>Foto de fondo</h2>
-  <img id="current" alt="Fondo actual">
-  <label class="button main">Elegir foto<input id="wallpaper" type="file" accept="image/*" hidden></label>
+<section id="screen" hidden>
+  <p class="hint">Arrastra cada widget al lugar que quieras. Tócalo para cambiarlo.</p>
+  <div id="stage"><i class="qr"></i><div id="area"></div><i class="dock"></i></div>
+  <div id="chosen" class="card" hidden>
+    <div class="row plain"><b></b><button id="remove">Quitar</button></div>
+    <div class="segments" id="sizes" role="group" aria-label="Tamaño"><button data-size="small">Chico</button><button data-size="medium">Mediano</button><button data-size="large">Grande</button></div>
+    <label class="row plain"><span>Fondo de cristal</span><input id="glass" type="checkbox" role="switch"></label>
+    <div data-for="weather"><p id="city"></p><form id="search"><input name="q" maxlength="80" placeholder="Buscar ciudad" required><button>Buscar</button></form><div id="cities" class="list"></div></div>
+    <form data-for="note" id="note"><textarea name="note" maxlength="300" rows="3" placeholder="Escribe tu nota"></textarea><button class="main">Guardar nota</button></form>
+    <form data-for="countdown" id="countdown"><input name="name" maxlength="60" placeholder="Vacaciones" required><input name="date" type="date" required aria-label="Fecha"><button class="main">Guardar fecha</button></form>
+    <p data-for="music" class="hint">Muestra lo que suena en Spotify, YouTube Music, Apple Music o Deezer cuando los abres en la TV. La música sigue al volver al inicio.</p>
+    <div data-for="photos"><label class="button">Añadir fotos<input id="photos" type="file" accept="image/*" multiple hidden></label><div id="thumbs"></div></div>
+  </div>
+  <h2>Añadir widgets</h2><div id="kinds" class="chips"></div>
+  <h2>Fondo</h2>
+  <div id="presets"></div>
+  <label class="button main">Usar una foto mía<input id="wallpaper" type="file" accept="image/*" hidden></label>
 </section>
 
 <section id="nets" hidden>
   <p id="netmsg" class="card" hidden></p>
-  <p id="nowifi" class="card" hidden>Desde aquí no se puede cambiar el Wi-Fi de este equipo. Hazlo en los ajustes de su sistema.</p>
+  <p id="nowifi" class="card" hidden>El Wi-Fi de este equipo se cambia en los ajustes de su sistema.</p>
   <div id="wifi">
     <h2>Redes Wi-Fi</h2><div id="wifis" class="list"></div>
     <button id="rescan">Buscar otra vez</button>
-    <form id="join" hidden><h2></h2><p>La TV cambiará de red. Conecta también el teléfono a esa red y escanea el código nuevo.</p><input name="password" type="password" minlength="8" maxlength="63" placeholder="Contraseña"><button class="main">Conectar</button></form>
-    <label class="row"><span>Crear una red propia si no hay conexión</span><input id="own" type="checkbox" role="switch"></label>
+    <form id="join" class="card" hidden><b></b><p>La TV cambiará de red. Conecta también el teléfono a esa red y escanea el código nuevo.</p><input name="password" type="password" minlength="8" maxlength="63" placeholder="Contraseña"><button class="main">Conectar</button></form>
+    <label class="row"><span>Crear una red propia<small>Si la TV se queda sin conexión</small></span><input id="own" type="checkbox" role="switch"></label>
   </div>
 </section>
 </main>
 
 <nav>
-  <button data-tab="control" aria-current="page">Control</button><button data-tab="apps">Apps</button><button data-tab="widgets">Widgets</button><button data-tab="wall">Fondo</button><button data-tab="nets">Redes</button>
+  <button data-tab="control" aria-current="page"><svg viewBox="0 0 24 24"><path d="M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM11 14h2M11 17h2"/></svg>Control</button>
+  <button data-tab="apps"><svg viewBox="0 0 24 24"><path d="M5 4h5v6H4V5a1 1 0 0 1 1-1ZM14 4h5a1 1 0 0 1 1 1v5h-6ZM4 14h6v6H5a1 1 0 0 1-1-1ZM14 14h6v5a1 1 0 0 1-1 1h-5Z"/></svg>Apps</button>
+  <button data-tab="screen"><svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM8 21h8M14 9h4v3h-4Z"/></svg>Pantalla</button>
+  <button data-tab="nets"><svg viewBox="0 0 24 24"><path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.5a4.3 4.3 0 0 1 6 0M12 20h.01"/></svg>Wi-Fi</button>
 </nav>
 <script src="/page.js"></script>
 </body>

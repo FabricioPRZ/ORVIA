@@ -1,4 +1,4 @@
-use orvia_api::{Change, Input, Server, Tv};
+use orvia_api::{Change, Input, Media, Server, Tv};
 use orvia_core::Home;
 use orvia_system::{network::Wifi, programs::Program};
 use std::{
@@ -29,6 +29,8 @@ impl Tv for Fake {
     fn launch(&self, _: &str) -> Result<(), String> {
         Ok(())
     }
+    fn media(&self, _: Media) {}
+    fn close_music(&self) {}
     fn programs(&self) -> Vec<Program> {
         vec![]
     }
@@ -81,6 +83,7 @@ async fn accepts_only_its_own_origin() {
     assert!(send(&server, line, &host, evil, JPEG).await.contains("403"));
     assert!(send(&server, line, &host, "", JPEG).await.contains("403"));
     assert!(!fake.dir.exists());
+    assert!(send(&server, "GET /wallpaper", &host, "", b"").await.contains("image/jpeg"));
     assert!(send(&server, line, &host, &own, b"no").await.contains("415"));
     assert!(send(&server, line, &host, &own, JPEG).await.contains("204"));
     // Lecturas: sin Origin sí, con otro Host no (DNS rebinding)
@@ -102,6 +105,11 @@ async fn validates_home_and_manages_photos() {
     let good = br#"{"apps":[],"widgets":["clock","photos"],"note":"hola"}"#;
     assert!(send(&server, "PUT /api/home", &host, &own, good).await.contains("204"));
     assert_eq!(fake.saved.lock().unwrap().as_ref().unwrap().note, "hola");
+
+    let choose = "POST /api/wallpaper";
+    assert!(send(&server, choose, &host, &own, br#"{"id":"../x"}"#).await.contains("404"));
+    assert!(send(&server, choose, &host, &own, br#"{"id":"noche"}"#).await.contains("204"));
+    assert!(fake.dir.join("wallpaper.jpg").exists());
 
     assert!(send(&server, "POST /photos", &host, &own, JPEG).await.contains("204"));
     assert!(send(&server, "POST /photos", &host, &own, JPEG).await.contains("204"));

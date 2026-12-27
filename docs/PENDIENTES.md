@@ -1,27 +1,24 @@
 # Pendientes
 
+## Probar en equipos reales
+- [ ] Toshiba: modo AP de su tarjeta, fluidez del cristal y manejo de programas.
+- [ ] Netflix y Spotify en Brave, con cuenta.
+- [ ] Uso en Windows, incluida la instalación de Brave con `winget`.
+- [ ] Uso en macOS.
+- [ ] Medir de nuevo memoria, CPU y arranque; las cifras actuales son de la v0.1.0.
+
 ## Funciones
-- ORVIA Studio y cambio de tema: bloqueado temporalmente en liquid-glass.
+- [ ] Arranque automático al encender el equipo.
+- [ ] ORVIA Studio y cambio de tema: en pausa; el tema queda fijo en liquid-glass.
+- [ ] Perfil Lite sin desenfoque, para equipos modestos.
+- [ ] Instalar Brave en macOS.
 
-## Diseño (al final)
-- Refinar el estilo glassmorphism.
-- Perfil Lite sin desenfoque y prueba en la Toshiba.
+## Proyecto
+- [ ] Elegir una licencia. La extensión de anuncios usa listas GPL-3.0.
+- [ ] Firmar los instaladores de Windows y macOS, y el repositorio de apt.
 
-## Validación y documentos
-- Pruebas e instalador en Windows (Fases 2 y 3).
-- Licencia y documentos de la Fase 0.
-
-## Fase 4 aplazada, se hace antes la fase 5
-## Plan actual (experiencia de TV)
-- [x] Inicio nuevo, remoto abierto sin aprobación y foto de fondo desde el teléfono.
-- [x] Widgets personalizables (clima, fotos, notas).
-- [x] Catálogo de apps (accesos web y Flatpak).
-- [x] Redes Wi-Fi desde el teléfono, con red propia si no hay conexión.
-- [x] Instaladores automáticos para Windows, Linux y Mac (ver INSTALAR.md).
-- [x] Widgets con posición, tamaño y estilo; música con portada; cuenta atrás.
-- [x] Fondos incluidos, Cine y páginas web ancladas como apps.
-- [x] Instalación con un comando y actualización con apt.
-- [ ] Probar en la Toshiba: modo AP de su tarjeta, Netflix y Spotify en Brave, manejar programas y fluidez del cristal.
-- [ ] Arranque automático en la Toshiba.
-
-Decisión: el remoto no pide aprobación; cualquiera en la red local puede usarlo.
+## Decisiones
+- El control no pide aprobación ni PIN: cualquiera en la red local puede usarlo.
+- Las apps web se abren en Brave.
+- Se puede anclar cualquier página web, sin restricciones; el catálogo solo incluye servicios legales.
+- La interfaz no usa morados.

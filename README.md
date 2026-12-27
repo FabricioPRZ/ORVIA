@@ -1,0 +1,90 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="orvia-logo.svg">
+    <img src="docs/img/orvia-logo-claro.svg" alt="ORVIA" width="420">
+  </picture>
+</p>
+
+<p align="center">
+  Convierte una computadora en una TV que se maneja desde el teléfono.<br>
+  Linux, Windows y macOS.
+</p>
+
+<p align="center">
+  <a href="https://github.com/FabricioPRZ/ORVIA/releases/latest"><img alt="Última versión" src="https://img.shields.io/github/v/release/FabricioPRZ/ORVIA?label=versi%C3%B3n"></a>
+  <a href="https://github.com/FabricioPRZ/ORVIA/actions/workflows/instaladores.yml"><img alt="Instaladores" src="https://github.com/FabricioPRZ/ORVIA/actions/workflows/instaladores.yml/badge.svg?branch=main"></a>
+</p>
+
+![Pantalla de inicio de ORVIA, con reloj, música y apps](docs/img/tv.jpg)
+
+## Qué hace
+
+- **Pantalla de TV:** foto a pantalla completa, fila de apps y widgets de cristal que se adaptan al fondo.
+- **Control desde el teléfono:** escaneas un QR y listo, sin instalar nada. Panel táctil, flechas, teclado y volumen.
+- **Apps web en Brave:** Netflix, YouTube, Disney+, Spotify y más. También puedes anclar cualquier página.
+- **Bloqueo de anuncios:** el de Brave más uno propio, que además cierra las ventanas que se abren solas.
+- **Música de fondo:** sigue sonando al volver al inicio, con portada y controles.
+- **Widgets:** reloj, clima, nota, fotos, música y cuenta atrás, donde quieras y del tamaño que quieras.
+- **Wi-Fi desde el teléfono:** en Linux, si la TV se queda sin red, crea la suya para que no pierdas el control.
+
+<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: Control, Apps y Pantalla" width="720"></p>
+
+## Instalar
+
+En Ubuntu, Debian, Mint y derivados:
+
+```sh
+curl -fsSL https://raw.githubusercontent.com/FabricioPRZ/ORVIA/main/install.sh | sudo sh
+```
+
+También instala Brave si falta. Para actualizar:
+
+```sh
+sudo apt update && sudo apt upgrade
+```
+
+Para Windows, macOS, Fedora y otros Linux, descarga el archivo de la
+[última versión](https://github.com/FabricioPRZ/ORVIA/releases/latest) y sigue la
+[guía de instalación](docs/INSTALAR.md).
+
+## Empezar
+
+1. Abre ORVIA en la computadora conectada a la TV.
+2. Con el teléfono en la misma red, escanea el QR de arriba a la izquierda.
+3. Desliza para elegir una app y toca para abrirla.
+
+> [!IMPORTANT]
+> El control no pide contraseña: cualquiera en tu red local puede usar la TV, cambiar su Wi-Fi o
+> instalar programas del catálogo. Úsalo en una red de confianza.
+
+## Documentación
+
+| Documento | Para qué |
+|---|---|
+| [Instalar](docs/INSTALAR.md) | Cada sistema, requisitos, actualizar y desinstalar |
+| [Usar ORVIA](docs/USO.md) | El control, las apps, los widgets, el Wi-Fi y qué hacer si algo falla |
+| [Desarrollo](docs/DESARROLLO.md) | Preparar el equipo, probar y publicar una versión |
+| [Arquitectura](docs/ARQUITECTURA.md) | Cómo está hecho, la API local y la seguridad |
+| [Plataformas](docs/PLATAFORMAS.md) | Qué funciona y qué se ha probado en cada sistema |
+| [Pendientes](docs/PENDIENTES.md) | Lo que falta |
+| [Cambios](CHANGELOG.md) | Novedades de cada versión |
+
+## Desarrollo rápido
+
+```sh
+git clone https://github.com/FabricioPRZ/ORVIA.git
+cd ORVIA/apps/desktop
+npm install
+npm run tauri dev
+```
+
+Antes hay que instalar Rust, Node y las [dependencias del sistema](docs/DESARROLLO.md#preparar-el-equipo).
+
+## Hecho con
+
+[Tauri 2](https://tauri.app), Rust, React y TypeScript. El clima viene de
+[Open-Meteo](https://open-meteo.com), y las listas de anuncios, de
+[AdGuard](https://github.com/AdguardTeam/AdguardFilters) (GPL-3.0).
+
+ORVIA todavía no tiene licencia definida. Las marcas de las apps pertenecen a sus dueños, y cada
+servicio necesita su propia cuenta.

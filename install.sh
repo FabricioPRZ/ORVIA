@@ -3,6 +3,14 @@
 #   curl -fsSL https://raw.githubusercontent.com/FabricioPRZ/ORVIA/main/install.sh | sudo sh
 set -eu
 
+# También cuenta el de Snap o Flatpak, del sistema o de quien usa sudo
+has_brave() {
+    home="$(getent passwd "${SUDO_USER:-root}" | cut -d: -f6)"
+    command -v brave-browser >/dev/null || command -v brave >/dev/null || [ -e /snap/bin/brave ] ||
+        [ -e /var/lib/flatpak/exports/bin/com.brave.Browser ] ||
+        [ -e "$home/.local/share/flatpak/exports/bin/com.brave.Browser" ]
+}
+
 main() {
     # GitHub sirve siempre la última versión en esta dirección
     repo="${ORVIA_REPO:-https://github.com/FabricioPRZ/ORVIA/releases/latest/download}"
@@ -26,10 +34,14 @@ main() {
     apt-get update
     DEBIAN_FRONTEND=noninteractive apt-get install -y orvia
 
-    if [ -z "${ORVIA_SKIP_BRAVE:-}" ] && ! command -v brave-browser >/dev/null && ! command -v brave >/dev/null; then
-        echo "Instalando Brave, el navegador que abre las apps web…"
-        curl -fsS https://dl.brave.com/install.sh | sh ||
-            echo "No se pudo instalar Brave. Instálalo desde https://brave.com/linux/" >&2
+    if [ -n "${ORVIA_SKIP_BRAVE:-}" ]; then
+        :
+    elif has_brave; then
+        echo "Brave ya está instalado."
+    else
+        echo "Instalando Brave, el navegador que abre las apps web sin anuncios…"
+        curl -fsS https://dl.brave.com/install.sh | sh || true
+        has_brave || echo "No se pudo instalar Brave. Instálalo desde https://brave.com/linux/" >&2
     fi
 
     echo

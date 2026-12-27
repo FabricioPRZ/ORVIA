@@ -38,6 +38,9 @@ export function useSpatialNavigation() {
         const score = forward + side * 2;
         if (score < bestScore) [best, bestScore] = [el, score];
       }
+      // Al llegar a los controles de música, primero la pausa
+      const keys = best?.closest(".keys");
+      if (keys && !keys.contains(current)) best = keys.querySelector<HTMLButtonElement>("[data-main]") ?? best;
       best?.focus();
     }
 

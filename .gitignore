@@ -14,3 +14,5 @@ dist/
 # Archivos de registro y basura del sistema
 *.log
 .DS_Store
+# Generado por scripts/adblock.mjs
+apps/desktop/src-tauri/adblock/

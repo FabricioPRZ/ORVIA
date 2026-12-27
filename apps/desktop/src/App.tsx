@@ -88,7 +88,7 @@ export default function App() {
 
   return (
     <main className={panel === "cine" ? "dimmed" : ""} style={wallpaper ? { backgroundImage: `url(${wallpaper})` } : undefined}>
-      {panel !== "cine" && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} />}
+      {panel !== "cine" && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} message={tv?.message ?? null} />}
       {tv && panel !== "cine" && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
       {tv && panel === "cine" && <Cinema catalog={tv.catalog} onOpen={open} />}
       {panel === "settings" && (

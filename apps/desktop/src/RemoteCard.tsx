@@ -1,6 +1,6 @@
 import { svg, type RemoteInfo } from "./tv";
 
-type Props = { remote: RemoteInfo | null; waiting: boolean };
+type Props = { remote: RemoteInfo | null; waiting: boolean; message: string | null };
 
 function Step({ qr, title, children }: { qr: string | null; title: string; children: React.ReactNode }) {
   return (
@@ -14,14 +14,14 @@ function Step({ qr, title, children }: { qr: string | null; title: string; child
   );
 }
 
-export function RemoteCard({ remote, waiting }: Props) {
+export function RemoteCard({ remote, waiting, message }: Props) {
   if (!remote)
     return (
       <aside className="glass remote">
         <div className="step">
           <div>
             <strong>Sin conexión</strong>
-            <p>{waiting ? "En un momento crearé una red para tu teléfono" : "Conecta este equipo a una red"}</p>
+            <p>{message || (waiting ? "En un momento crearé una red para tu teléfono" : "Conecta este equipo a una red")}</p>
           </div>
         </div>
       </aside>

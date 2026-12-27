@@ -31,11 +31,18 @@ form input{flex:1 1 9rem}
 .row small,#player small{display:block;opacity:.7}
 .row>svg{flex:none;width:1.6rem;height:1.6rem;fill:currentColor}
 .plain{background:none;border:0;padding:0;min-height:3rem;margin:0!important}
+#where,.list+form,form+.list,#clean{margin-top:.7rem}
 label.row{margin-top:1rem;padding-right:1.1rem}
 input[type=checkbox]{appearance:none;flex:none;width:3.2rem;height:1.95rem;min-height:0;padding:0;border-radius:2rem;background:#ffffff2e;position:relative;transition:background-color .2s}
 input[type=checkbox]::after{content:"";position:absolute;top:.15rem;left:.18rem;width:1.5rem;height:1.5rem;border-radius:50%;background:#fff;transition:translate .25s var(--ease)}
 input[type=checkbox]:checked{background:#2f9e74}
 input[type=checkbox]:checked::after{translate:1.2rem}
+.task{margin:0!important}
+.task input[type=checkbox]{order:-1;width:1.8rem;height:1.8rem;border:2px solid #ffffff80;border-radius:50%;background:none}
+.task input[type=checkbox]::after{top:.2rem;left:.5rem;width:.42rem;height:.8rem;border-radius:0;background:none;border:solid #fff;border-width:0 2.5px 2.5px 0;rotate:45deg;opacity:0}
+.task input[type=checkbox]:checked{border-color:#2f9e74}
+.task input[type=checkbox]:checked::after{translate:0;opacity:1}
+.task:has(:checked) span{opacity:.55;text-decoration:line-through}
 summary{padding:1.2rem 0 .8rem;cursor:pointer;font-weight:600}
 details .list{margin-top:.6rem}
 
@@ -96,6 +103,7 @@ details .list{margin-top:.6rem}
 #crop label{display:flex;align-items:center;gap:.9rem}
 #zoom{flex:1;min-height:2.75rem;padding:0;border:0;background:none;accent-color:#fff}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-top:.8rem}
+#plain{margin:0 0 .8rem}
 #rescan{margin-top:.6rem}
 #join{margin-top:.8rem}#join b,#join p{flex:1 1 100%}
 

@@ -59,8 +59,37 @@ main.dimmed::before { opacity: 1; }
 .clock p { margin-top: 0.5em; font-size: 1.05em; }
 .clock p::first-letter { text-transform: uppercase; }
 .weather, .countdown { display: flex; gap: 0.9em; align-items: center; }
-.weather svg { width: 2.6em; fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.weather svg { width: 2.6em; }
 .weather strong, .countdown strong { font-size: 2.6em; font-weight: 500; letter-spacing: -0.04em; }
+.weather svg, .forecast svg, .sun svg, .tasks svg { fill: none; stroke: currentColor; stroke-width: 1.5; stroke-linecap: round; stroke-linejoin: round; }
+.forecast { display: grid; grid-auto-flow: column; grid-auto-columns: 3.6em; gap: 0.5em; text-align: center; }
+.forecast svg { display: block; width: 2em; margin: 0.45em auto 0.35em; }
+.forecast span { font-weight: 600; }
+.forecast p { margin: 0; }
+.sun { display: grid; grid-template-columns: repeat(3, auto auto); gap: 0.7em; align-items: center; }
+.sun svg { width: 2.1em; }
+.sun div + svg { margin-left: 0.7em; }
+.sun p { margin: 0; font-size: 0.85em; }
+.sun b, .clocks b { white-space: nowrap; }
+.widget:has(.sun, .clocks) { max-width: none; }
+.sun .moon circle { fill: rgb(12 14 16 / 0.6); stroke: none; }
+.sun .moon path { fill: #fff; stroke: none; }
+.calendar b { display: block; }
+.calendar b::first-letter { text-transform: uppercase; }
+.calendar div { display: grid; grid-template-columns: repeat(7, 1.95em); margin-top: 0.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.calendar small { opacity: 0.6; font-size: 0.8em; line-height: 2; }
+.calendar span { line-height: 1.95em; border-radius: 50%; }
+.calendar .today { background: rgb(var(--ink) / 0.94); color: rgb(var(--tint)); font-weight: 650; }
+.calendar .marked { box-shadow: inset 0 0 0 2px rgb(var(--ink) / 0.6); }
+.clocks { display: flex; gap: 1.8em; }
+.clocks p { margin: 0; max-width: 8em; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.clocks b { display: block; font-size: 1.7em; font-weight: 500; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+.tasks ul { display: grid; gap: 0.4em; margin: 0.6em 0 0; padding: 0; list-style: none; }
+.tasks li { display: flex; gap: 0.6em; align-items: center; max-width: 17em; }
+.tasks svg { flex: none; width: 1.3em; }
+.tasks span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tasks .done { opacity: 0.55; }
+.tasks .done span { text-decoration: line-through; }
 .note p {
   margin: 0; max-width: 18em; opacity: 1; white-space: pre-wrap; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 5; overflow: hidden;
@@ -119,19 +148,6 @@ main.dimmed::before { opacity: 1; }
 
 @keyframes rise { from { opacity: 0; transform: translateY(1.2rem); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
-
-/* Sorteo */
-.roulette { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1.4rem; padding: 4rem; text-align: center; animation: rise 0.45s var(--ease); }
-.roulette p { font-size: 1.4rem; opacity: 0.8; }
-.roulette h1 { margin: 0; font-size: 6.5rem; font-weight: 600; line-height: 1.05; letter-spacing: -0.045em; overflow-wrap: anywhere; }
-.roulette.done h1 { animation: pop 0.6s var(--ease); }
-.roulette ul { display: flex; flex-wrap: wrap; justify-content: center; gap: 0.7rem; max-width: 62rem; margin: 1rem 0; padding: 0; list-style: none; }
-.roulette li { padding: 0.6rem 1.2rem; border-radius: 2rem; background: rgb(255 255 255 / 0.1); }
-.roulette li.on { background: #fff; color: #0b1214; font-weight: 600; }
-.roulette div { display: flex; gap: 0.8rem; }
-.roulette button { padding: 1rem 1.8rem; border: 0; border-radius: 1.2rem; background: rgb(255 255 255 / 0.16); animation: rise 0.4s var(--ease); }
-.roulette button:focus { outline: none; background: #fff; color: #0b1214; }
-@keyframes pop { from { scale: 0.7; } 60% { scale: 1.08; } }
 
 /* Modo ambiente */
 .ambient { position: fixed; inset: 0; z-index: 5; background: var(--photo, #0b1214) center / cover; animation: appear 1.5s; }

@@ -37,8 +37,12 @@ cualquier video. Si una página se cae o se traba, se recupera sola.
 **Puntero.** El ratón se envía en la unidad de la página y la flecha se dibuja con `Overlay.highlightQuad`,
 que ignora el zoom y aplica dos veces la escala de la pantalla. `Page::cursor` lo compensa.
 
-**Inicio de sesión.** Google rechaza los navegadores con DevTools abierto. `Session::open_to_sign_in` abre el
-mismo perfil sin él y se maneja con ratón y teclado virtuales; al terminar se vuelve a abrir como siempre.
+**Inicio de sesión.** Google rechaza los navegadores con DevTools abierto. `Session::open_plain` abre el
+mismo perfil sin él y se maneja con ratón y teclado virtuales; al terminar se vuelve a abrir como siempre. Al cerrar,
+`SIGTERM` va solo al proceso principal: si lo reciben también sus hijos, se pierden las cookies recientes.
+
+**Páginas ancladas y enlaces.** Lo que no es del catálogo también usa `open_plain`: sin DevTools ni la extensión, y
+con los escudos de Brave. Como comparte perfil, antes se cierra el navegador aparcado y luego se prepara otro.
 
 **Programas.** Reciben ratón y teclado virtuales: `uinput` en Linux y `enigo` en Windows y macOS.
 
@@ -68,12 +72,10 @@ En `http://<dirección de la TV>:8787`:
 | `/ws` | WebSocket | Órdenes del control y avisos de cambio |
 | `/api/state` | GET | Estado completo |
 | `/api/home` | PUT | Guarda apps, widgets, ciudad, nota y cuenta atrás |
-| `/api/launch` | POST | Abre una app: `{"id"}` |
+| `/api/launch` | POST | Abre una app: `{"id"}`. Con `url:` delante, una dirección |
 | `/api/media` | POST, DELETE | Controla la música: `{"action"}`; o la cierra |
 | `/api/wallpaper` | POST | Elige un fondo incluido: `{"id"}` |
 | `/api/sign-in` | POST | Entra en el modo para iniciar sesión o sale de él: `{"on"}` |
-| `/api/power` | POST | Apaga el equipo dentro de `{"minutes"}`; `null` lo cancela |
-| `/api/spin` | POST | Sortea una opción en la TV: `{"options"}` |
 | `/api/ambient` | POST | Muestra el modo ambiente |
 | `/api/programs` | GET | Programas instalados |
 | `/api/install` | POST | Instala un programa del catálogo: `{"id"}` |
@@ -87,7 +89,7 @@ Las imágenes pueden pesar hasta 8 MB. Las órdenes de `/ws` son los valores de 
 
 ## Seguridad y privacidad
 
-El control está abierto a propósito: **cualquiera en la red local puede usar la TV, y también apagarla**. A cambio, se
+El control está abierto a propósito: **cualquiera en la red local puede usar la TV**. A cambio, se
 limita lo que se puede pedir:
 
 - El servidor escucha solo en la dirección local de la TV y rechaza peticiones hechas desde otras

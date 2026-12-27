@@ -6,6 +6,9 @@
 <meta name="theme-color" content="#0b1214">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-title" content="ORVIA">
+<link rel="apple-touch-icon" href="/icon.png">
+<link rel="icon" href="/icon.png">
+<link rel="manifest" href="/manifest.json">
 <title>ORVIA</title>
 <link rel="stylesheet" href="/page.css">
 </head>
@@ -17,6 +20,7 @@
   <div id="open" class="row card" hidden><span></span><button id="signin">Iniciar sesión</button><button data-c="home" id="close">Cerrar</button></div>
   <div id="google" class="card" hidden><b>¿Vas a entrar con Google?</b><p>Google no lo permite mientras ORVIA controla la página. Cambia al modo para iniciar sesión, entra con tu cuenta y pulsa «Listo». Solo hace falta una vez.</p><button class="main" data-signin>Iniciar sesión</button></div>
   <div id="signing" class="card" hidden><b>Modo para iniciar sesión</b><p>Entra con tu cuenta en la TV, con el panel táctil y el teclado de aquí. Cuando termines, pulsa «Listo».</p><button class="main" id="signed">Listo, ya entré</button></div>
+  <div id="plain" class="pair" hidden><button data-c="escape">Salir de pantalla completa</button><button data-c="closetab">Cerrar pestaña</button></div>
   <div id="blocked" class="row card" hidden><span>Ventana bloqueada<small></small></span><button data-c="allow">Abrir</button></div>
   <div id="player" class="card" hidden>
     <img id="art" alt=""><div><b id="song"></b><small id="artist"></small></div>
@@ -42,16 +46,12 @@
   </div>
   <form id="type" hidden><input name="text" maxlength="200" placeholder="Escribir en la TV" autocomplete="off" autocapitalize="none" enterkeyhint="send"><button>Enviar</button><button type="button" data-c="backspace" aria-label="Borrar">⌫</button><button type="button" data-c="select" aria-label="Intro">↵</button></form>
 
+  <h2>Buscar</h2>
+  <form id="find"><input name="q" type="search" maxlength="490" placeholder="Película, video o enlace" autocomplete="off" enterkeyhint="search" required><button id="go">Abrir</button></form>
+  <div id="where" class="chips" hidden></div>
+
   <h2>Abrir en la TV</h2>
   <div id="launch" class="grid"></div>
-
-  <h2>¿No saben qué ver?</h2>
-  <p class="hint">Escribe una opción por línea y la TV elige delante de todos.</p>
-  <form id="spin"><textarea name="options" rows="5" aria-label="Opciones"></textarea><button class="main">Girar la ruleta</button></form>
-
-  <h2>Apagar la TV</h2>
-  <div id="ending" class="row card" hidden><span></span><button id="keep">Cancelar</button></div>
-  <div id="off" class="chips"><button data-off="0">Ahora</button><button data-off="30">En 30 min</button><button data-off="60">En 1 hora</button><button data-off="90">En hora y media</button></div>
 </section>
 
 <section id="apps" hidden>
@@ -73,9 +73,12 @@
     <div class="row plain"><b></b><button id="remove">Quitar</button></div>
     <div class="segments" id="sizes" role="group" aria-label="Tamaño"><button data-size="small">Chico</button><button data-size="medium">Mediano</button><button data-size="large">Grande</button></div>
     <label class="row plain"><span>Fondo de cristal</span><input id="glass" type="checkbox" role="switch"></label>
-    <div data-for="weather"><p id="city"></p><form id="search"><input name="q" maxlength="80" placeholder="Buscar ciudad" required><button>Buscar</button></form><div id="cities" class="list"></div></div>
+    <div data-for="weather forecast sun"><p id="city"></p><form id="search"><input name="q" maxlength="80" placeholder="Buscar ciudad" required><button>Buscar</button></form><div id="cities" class="list"></div></div>
     <form data-for="note" id="note"><textarea name="note" maxlength="300" rows="3" placeholder="Escribe tu nota"></textarea><button class="main">Guardar nota</button></form>
     <form data-for="countdown" id="countdown"><input name="name" maxlength="60" placeholder="Vacaciones" required><input name="date" type="date" required aria-label="Fecha"><button class="main">Guardar fecha</button></form>
+    <div data-for="clocks"><div id="clocks" class="list"></div><form id="addclock"><input name="q" maxlength="80" placeholder="Buscar ciudad" required><button>Buscar</button></form><div id="zones" class="list"></div></div>
+    <div data-for="tasks"><div id="tasks" class="list"></div><form id="addtask"><input name="text" maxlength="80" placeholder="Leche, llamar a mamá…" autocomplete="off" enterkeyhint="done" required><button>Añadir</button></form><button id="clean" type="button">Quitar lo terminado</button></div>
+    <p data-for="calendar" class="hint">Marca el día de hoy y la fecha del widget Cuenta atrás.</p>
     <p data-for="music" class="hint">Muestra lo que suena en Spotify, YouTube Music, Apple Music o Deezer cuando los abres en la TV. La música sigue al volver al inicio.</p>
     <div data-for="photos"><label class="button">Añadir fotos<input id="photos" type="file" accept="image/*" multiple hidden></label><div id="thumbs"></div></div>
   </div>

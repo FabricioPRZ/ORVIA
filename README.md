@@ -15,7 +15,7 @@
   <a href="https://github.com/FabricioPRZ/ORVIA/actions/workflows/instaladores.yml"><img alt="Instaladores" src="https://github.com/FabricioPRZ/ORVIA/actions/workflows/instaladores.yml/badge.svg?branch=main"></a>
 </p>
 
-![Pantalla de inicio de ORVIA, con reloj, música y apps](docs/img/tv.jpg)
+![Pantalla de inicio de ORVIA, con reloj, pronóstico, música y apps](docs/img/inicio.jpg)
 
 ## Qué hace
 
@@ -24,12 +24,27 @@
 - **Apps web en Brave:** Netflix, YouTube, Disney+, Spotify y más. También puedes anclar cualquier página.
 - **Bloqueo de anuncios:** el de Brave más uno propio, que además cierra las ventanas que se abren solas. Se puede apagar.
 - **Música de fondo:** sigue sonando al volver al inicio, con portada y controles.
-- **Para todos:** modo ambiente con tus fotos, ruleta para decidir qué ver y apagado desde el teléfono.
-- **Widgets:** reloj, clima, nota, fotos, música y cuenta atrás, donde quieras y del tamaño que quieras.
+- **Buscador:** escribe en el teléfono qué quieres ver o pega un enlace, y se abre en la TV.
+- **Modo ambiente:** tus fotos y la hora a pantalla completa cuando nadie usa la TV.
+- **Widgets:** reloj, clima, pronóstico, calendario, pendientes, relojes del mundo, música, fotos y más, donde quieras y del tamaño que quieras.
 - **Modo TV:** en Debian y Ubuntu, el equipo enciende directo en ORVIA, sin contraseñas.
 - **Wi-Fi desde el teléfono:** en Linux, si la TV se queda sin red, crea la suya para que no pierdas el control.
 
-<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: Control, Apps y Pantalla" width="720"></p>
+## Cómo se ve
+
+### En la TV
+
+| Widgets donde quieras | Modo ambiente |
+| --- | --- |
+| ![Calendario, pronóstico, sol y luna, relojes del mundo, pendientes y cuenta regresiva](docs/img/widgets.jpg) | ![Fondo a pantalla completa con la hora y la canción que suena](docs/img/ambiente.jpg) |
+| **Cine: películas y series gratis** | **Ajustes** |
+| ![Sección Cine, con ViX, Pluto TV, Tubi, Plex, Canela.TV y cine clásico](docs/img/cine.jpg) | ![Ajustes, con la búsqueda de actualizaciones y el bloqueo de anuncios](docs/img/ajustes.jpg) |
+
+### En el teléfono
+
+<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: panel táctil y música, buscador, widgets y apps" width="860"></p>
+
+<p align="center"><sub>Panel táctil y música · Buscador · Widgets · Apps. Las capturas usan datos de ejemplo.</sub></p>
 
 ## Instalar
 
@@ -56,7 +71,7 @@ Para Windows, macOS, Fedora y otros Linux, descarga el archivo de la
 3. Desliza para elegir una app y toca para abrirla.
 
 > [!IMPORTANT]
-> El control no pide contraseña: cualquiera en tu red local puede usar la TV, apagarla, cambiar su Wi-Fi o
+> El control no pide contraseña: cualquiera en tu red local puede usar la TV, cambiar su Wi-Fi o
 > instalar programas del catálogo. Úsalo en una red de confianza.
 
 ## Documentación

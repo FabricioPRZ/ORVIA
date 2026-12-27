@@ -10,7 +10,6 @@
 | Abrir programas instalados | Sí | Sí | Sí |
 | Manejar programas con el teléfono | Con el `.deb` o `.rpm` | Sí | Con permiso de Accesibilidad |
 | Cerrar programas desde el teléfono | Sí | No: vuelve a ORVIA | Sí |
-| Apagar desde el teléfono | Sí | Sí | Sí, la primera vez pide permiso |
 | Instalar programas desde el teléfono | Con Flatpak | No | No |
 | Cambiar el Wi-Fi y crear una red propia | Con NetworkManager | No | No |
 | Instalar Brave si falta | Con `install.sh` | Con el `.exe` | No |
@@ -19,7 +18,7 @@
 
 La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 
-## Qué se ha probado (v0.7.0)
+## Qué se ha probado (v0.8.0)
 
 | | Estado |
 |---|---|

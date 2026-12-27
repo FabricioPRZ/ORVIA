@@ -198,23 +198,6 @@ const signIn = (on) => attempt(async () => {
 $("signin").onclick = document.querySelector("[data-signin]").onclick = signIn(true);
 $("signed").onclick = signIn(false);
 
-$("spin").options.oninput = (e) => { e.target.dataset.own = "1"; };
-$("spin").onsubmit = (e) => {
-  e.preventDefault();
-  const options = e.target.options.value.split("\n").map((o) => o.trim()).filter(Boolean);
-  attempt(async () => { await api("/api/spin", "POST", { options }); say("Mira la TV"); })();
-};
-
-const powerOff = (minutes) => api("/api/power", "POST", { minutes });
-for (const b of document.querySelectorAll("[data-off]"))
-  b.onclick = attempt(async () => {
-    const minutes = Number(b.dataset.off);
-    if (!minutes && !confirm("¿Apagar la TV ahora? Tendrás que encenderla en el propio equipo.")) return;
-    if (!minutes) say("Apagando la TV…");
-    await powerOff(minutes);
-  });
-$("keep").onclick = attempt(() => powerOff(null));
-
 // ── Dibujar el estado ───────────────────────────────────────────────────────
 
 const iconOf = (app) =>
@@ -229,6 +212,37 @@ const add = (app) => attempt(async () => {
   say(`${app.name} ya está en la TV`);
 });
 
+async function launch(id, name) {
+  say(`Abriendo ${name}…`);
+  await api("/api/launch", "POST", { id });
+  scrollTo({ top: 0, behavior: "smooth" });
+}
+
+/** Enlace dentro de lo escrito: al compartir desde otra app suele venir con texto alrededor. */
+function linkIn(text) {
+  const found = text.match(/https?:\/\/\S+/i)?.[0] ?? (/^[\w-]+(\.[\w-]+)+([/?#]\S*)?$/.test(text) ? `https://${text}` : null);
+  return found && URL.canParse(found) ? new URL(found).href : null;
+}
+
+/** Dónde buscar lo escrito: los servicios de la fila que tienen buscador, y YouTube siempre. */
+function drawPlaces() {
+  const text = $("find").q.value.trim(), link = linkIn(text);
+  $("go").hidden = !link;
+  $("where").hidden = !text || !!link;
+  const rank = (e) => tv.home.apps.findIndex((a) => a.id === e.id);
+  const places = tv.catalog.filter((e) => e.search && (rank(e) >= 0 || e.id === "youtube")).sort((a, b) => rank(a) - rank(b));
+  $("where").replaceChildren(...places.map((e) => button(e.name, attempt(() => searchIn(e)))));
+}
+const searchIn = (e) => launch(`url:${e.search}${encodeURIComponent($("find").q.value.trim())}`, e.name);
+$("find").q.oninput = drawPlaces;
+$("find").onsubmit = (e) => {
+  e.preventDefault();
+  const link = linkIn(e.target.q.value.trim());
+  e.target.q.blur();
+  if (link) attempt(async () => { await launch(`url:${link}`, "el enlace"); e.target.reset(); drawPlaces(); })();
+  else say("Elige dónde buscar");
+};
+
 function render() {
   const { home, open } = tv;
   $("open").hidden = !open;
@@ -239,16 +253,7 @@ function render() {
   $("signin").hidden = !open?.web;
   $("google").hidden = !tv.google;
   $("signing").hidden = !open?.signingIn;
-  $("ending").hidden = tv.offIn == null;
-  $("off").hidden = tv.offIn != null;
-  if (tv.offIn != null) {
-    const at = new Date(Date.now() + tv.offIn * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
-    $("ending").firstElementChild.textContent = `La TV se apagará a las ${at}`;
-  }
-  // Las opciones de partida son las apps, hasta que alguien escribe las suyas
-  const { options } = $("spin");
-  if (!options.dataset.own && document.activeElement !== options)
-    options.value = home.apps.filter((a) => !a.target.section).slice(0, 8).map((a) => a.name).join("\n");
+  $("plain").hidden = !open?.plain;
   $("blocked").hidden = !tv.blocked;
   if (tv.blocked) $("blocked").firstElementChild.lastChild.textContent = tv.blocked;
   $("track").firstElementChild.textContent = open
@@ -267,10 +272,8 @@ function render() {
   }
 
   $("launch").replaceChildren(...home.apps.map((app) =>
-    el("button", {
-      type: "button",
-      onclick: attempt(async () => { say(`Abriendo ${app.name}…`); await api("/api/launch", "POST", { id: app.id }); scrollTo({ top: 0, behavior: "smooth" }); }),
-    }, icon(iconOf(app)), app.name)));
+    el("button", { type: "button", onclick: attempt(() => launch(app.id, app.name)) }, icon(iconOf(app)), app.name)));
+  drawPlaces();
 
   const { browser } = tv;
   $("browser").hidden = !!browser?.drm;
@@ -333,6 +336,7 @@ $("custom").url.onchange = (e) => {
   const host = e.target.value.trim().replace(/^https?:\/\//i, "").replace(/^www\./i, "").split(/[./:]/)[0];
   if (!name.value && host) name.value = host[0].toUpperCase() + host.slice(1);
 };
+$("custom").elements.name.onfocus = (e) => e.target.select(); // para escribir encima del propuesto
 $("custom").onsubmit = (e) => {
   e.preventDefault();
   const form = e.target;
@@ -356,6 +360,11 @@ const KINDS = {
   photos: ["Fotos", 18, 11.5, 1, 1],
   music: ["Música", 24, 8.6, 0, 1],
   countdown: ["Cuenta atrás", 14, 5.5, 0, 0.5],
+  calendar: ["Calendario", 16.6, 15.4, 0, 0.6],
+  forecast: ["Pronóstico", 23, 8.7, 0.5, 0],
+  sun: ["Sol y luna", 33, 4.6, 0.5, 0.45],
+  clocks: ["Relojes del mundo", 31, 6.8, 0.5, 1],
+  tasks: ["Pendientes", 17, 9, 1, 0.8],
 };
 const SCALE = { small: 0.8, medium: 1, large: 1.4 };
 let selected = null;
@@ -426,7 +435,7 @@ function drawStage() {
     $("chosen").querySelector("b").textContent = KINDS[selected][0];
     $("glass").checked = widget.glass;
     for (const b of document.querySelectorAll("[data-size]")) b.setAttribute("aria-pressed", b.dataset.size === widget.size);
-    for (const part of document.querySelectorAll("[data-for]")) part.hidden = part.dataset.for !== selected;
+    for (const part of document.querySelectorAll("[data-for]")) part.hidden = !part.dataset.for.split(" ").includes(selected);
   }
   $("city").textContent = `Ciudad: ${home.city?.name ?? "sin elegir"}`;
   if (document.activeElement !== $("note").note) $("note").note.value = home.note;
@@ -434,6 +443,9 @@ function drawStage() {
     $("countdown").elements.name.value = home.countdown?.name ?? "";
     $("countdown").date.value = home.countdown?.date ?? "";
   }
+
+  drawClocks();
+  drawTasks();
 
   const missing = Object.keys(KINDS).filter((k) => !home.widgets.some((w) => w.kind === k));
   $("kinds").replaceChildren(...missing.map((kind) => button(`+ ${KINDS[kind][0]}`, attempt(async () => {
@@ -456,14 +468,19 @@ $("glass").onchange = attempt((e) => { const on = e.target.checked; return editW
 for (const b of document.querySelectorAll("[data-size]"))
   b.onclick = attempt(() => editWidget(selected, (w) => { w.size = b.dataset.size; }));
 
+async function findCity(form) {
+  const q = encodeURIComponent(form.q.value.trim());
+  const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=6&language=es&name=${q}`)
+    .catch(() => { throw new Error("El teléfono no tiene internet"); });
+  const { results = [] } = await r.json();
+  if (!results.length) say("No encontré esa ciudad");
+  return results;
+}
+
 $("search").onsubmit = (e) => {
   e.preventDefault();
-  const q = encodeURIComponent(e.target.q.value.trim());
   attempt(async () => {
-    const r = await fetch(`https://geocoding-api.open-meteo.com/v1/search?count=6&language=es&name=${q}`)
-      .catch(() => { throw new Error("El teléfono no tiene internet"); });
-    const { results = [] } = await r.json();
-    if (!results.length) say("No encontré esa ciudad");
+    const results = await findCity(e.target);
     $("cities").replaceChildren(...results.map((c) =>
       row(c.name, [c.admin1, c.country].filter(Boolean).join(", "), null, button("Elegir", attempt(async () => {
         await edit((h) => { h.city = { name: c.name, latitude: c.latitude, longitude: c.longitude }; });
@@ -472,6 +489,47 @@ $("search").onsubmit = (e) => {
       })))));
   })();
 };
+
+function drawClocks() {
+  $("clocks").replaceChildren(...tv.home.clocks.map((c, i) => row(c.name, "", null,
+    button("Quitar", attempt(() => edit((h) => { h.clocks.splice(i, 1); })), { ariaLabel: `Quitar ${c.name}` }))));
+  $("addclock").hidden = tv.home.clocks.length >= 4;
+}
+$("addclock").onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.target;
+  attempt(async () => {
+    const results = await findCity(form);
+    $("zones").replaceChildren(...results.filter((c) => c.timezone).map((c) =>
+      row(c.name, [c.admin1, c.country].filter(Boolean).join(", "), null, button("Añadir", attempt(async () => {
+        await edit((h) => { h.clocks.push({ name: c.name, zone: c.timezone }); });
+        $("zones").replaceChildren();
+        form.reset();
+      })))));
+  })();
+};
+
+function drawTasks() {
+  const { tasks } = tv.home;
+  // El cambio va por texto: otro teléfono pudo mover la lista
+  const change = (task, act) => attempt(() => edit((h) => {
+    const at = h.tasks.findIndex((t) => t.text === task.text && t.done === task.done);
+    if (at >= 0) act(h.tasks, at);
+  }));
+  $("tasks").replaceChildren(...tasks.map((task) => {
+    const box = el("input", { type: "checkbox", checked: task.done, onchange: change(task, (list, at) => { list[at].done = !task.done; }) });
+    return el("label", { className: "row task" }, el("span", {}, task.text), box);
+  }));
+  $("addtask").hidden = tasks.length >= 12;
+  $("clean").hidden = !tasks.some((t) => t.done);
+}
+$("addtask").onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.target, text = form.text.value.trim();
+  if (!text) return;
+  attempt(async () => { await edit((h) => { h.tasks.push({ text, done: false }); }); form.reset(); })();
+};
+$("clean").onclick = attempt(() => edit((h) => { h.tasks = h.tasks.filter((t) => !t.done); }));
 
 $("note").onsubmit = (e) => {
   e.preventDefault();

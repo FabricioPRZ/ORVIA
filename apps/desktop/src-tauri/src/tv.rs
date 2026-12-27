@@ -1,12 +1,11 @@
 use orvia_api::{Change, Input, Media, Tv, images};
-use orvia_core::{App, Home, Kind as AppKind, Target, catalog};
+use orvia_core::{App, CatalogEntry, Home, Kind as AppKind, Target, catalog};
 use orvia_database::Database;
 use orvia_system::{
     Running,
     browser::{self, Playing, Session},
     native::Native,
     network::{Network, Wifi},
-    power,
     programs::{self, Program},
     update,
 };
@@ -30,11 +29,15 @@ struct Open {
     id: String,
     name: String,
     kind: Kind,
-    /// Abierta solo para iniciar sesión: se maneja como un programa.
+    /// Abierta solo para iniciar sesión.
     signing_in: bool,
 }
 
 impl Open {
+    /// Navegador sin DevTools: se maneja con el ratón y el teclado del sistema.
+    fn is_plain(&self) -> bool {
+        matches!(&self.kind, Kind::Web(s) if !s.controllable())
+    }
     fn is_alive(&mut self) -> bool {
         match &mut self.kind {
             Kind::Web(s) => s.is_alive(),
@@ -73,8 +76,6 @@ pub struct TvState {
     native: Native,
     /// Instalaciones por id del catálogo: `None` en curso, `Some` con el error.
     installs: Mutex<HashMap<String, Option<String>>>,
-    /// Cuándo se apaga el equipo, si alguien lo pidió.
-    off_at: Mutex<Option<Instant>>,
     changes: watch::Sender<()>,
 }
 
@@ -106,7 +107,6 @@ impl TvState {
             parked: Mutex::default(),
             native: Native::default(),
             installs: Mutex::default(),
-            off_at: Mutex::default(),
             changes: watch::channel(()).0,
         }))
     }
@@ -197,21 +197,11 @@ impl TvState {
         }
     }
 
-    /// Segundos que faltan para apagar el equipo.
-    fn off_in(&self) -> Option<u64> {
-        lock(&self.off_at).map(|at| at.saturating_duration_since(Instant::now()).as_secs())
-    }
-
-    fn shut_down(&self) -> Result<(), String> {
-        self.close_all(); // para que los navegadores guarden las sesiones
-        power::off().map_err(|e| {
-            tracing::warn!("apagar: {e}");
-            "El equipo no dejó apagarlo desde aquí".into()
-        })
-    }
-
     /// Las apps de Cine se abren sin estar en la fila; los programas sí deben estar añadidos.
     fn find_app(&self, id: &str) -> Result<App, String> {
+        if id.starts_with("url:") {
+            return App::from_link(id).ok_or_else(|| "Esa dirección no es válida".into());
+        }
         let home = lock(&self.db).home().map_err(|e| e.to_string())?;
         let from_catalog = || catalog().iter().find(|e| e.id == id && e.flatpak.is_none());
         let app = home.apps.into_iter().find(|a| a.id == id);
@@ -242,7 +232,7 @@ impl TvState {
 
     fn open_web(&self, app: App, url: &str) -> Result<(), String> {
         let browser = browser::detect().ok_or("Instala Brave para abrir las apps web")?;
-        let entry = catalog().iter().find(|e| e.id == app.id);
+        let entry = catalog().iter().find(|e| e.id == app.id).or_else(|| CatalogEntry::of_page(url));
         let is_music = entry.is_some_and(|e| e.kind == Some(AppKind::Music));
         let failed = |e| format!("No se pudo abrir {}: {e}", app.name);
         let block_ads = self.block_ads();
@@ -252,6 +242,14 @@ impl TvState {
                 music.session.media(Media::Pause);
             }
             self.hide_music();
+            // Las páginas que añadió la gente se abren en el navegador tal cual: muchas no reproducen
+            // si notan el control por DevTools o el bloqueador de ORVIA
+            if entry.is_none() && self.native.ready() {
+                self.close_parked();
+                let session = Session::open_plain(&browser, &self.dir, block_ads, url, false).map_err(failed)?;
+                self.set_open(Open { id: app.id, name: app.name, kind: Kind::Web(session), signing_in: false });
+                return Ok(());
+            }
             let mut parked = lock(&self.parked).take();
             let ready = parked.as_mut().is_some_and(|s| s.is_alive() && s.controllable());
             let session = match parked {
@@ -341,9 +339,13 @@ impl SharedTv {
 
     /// Vuelve a la pantalla de ORVIA.
     pub fn go_home(&self) {
+        let plain = lock(&self.open).as_ref().is_some_and(Open::is_plain);
         self.close_app();
         self.wait_until_parked(Duration::from_secs(3));
         self.focus_if_idle();
+        if plain {
+            self.clone().warm_up(); // hubo que cerrar el que estaba preparado
+        }
     }
 
     /// Abre el navegador por adelantado, detrás de ORVIA, para que la primera app no espere.
@@ -388,30 +390,21 @@ impl SharedTv {
     /// Detecta que la app se cerró por su cuenta.
     pub fn watch_app(self) {
         thread::spawn(move || {
-            let mut before = (None, false, false);
+            let mut before = (None, false);
             loop {
                 thread::sleep(Duration::from_secs(1));
-                let ended = {
-                    let mut open = lock(&self.open);
-                    let ended = open.as_mut().is_some_and(|o| !o.is_alive());
-                    if ended {
-                        *open = None;
-                    }
-                    ended
-                };
+                let gone = lock(&self.open).take_if(|o| !o.is_alive());
+                let ended = gone.is_some();
+                if gone.is_some_and(|o| o.is_plain()) {
+                    self.clone().warm_up();
+                }
                 if lock(&self.parked).as_mut().is_some_and(|s| !s.is_alive() || browser::short_of_memory()) {
                     self.close_parked();
                 }
                 let music = self.refresh_music();
-                let off_in = self.off_in();
-                // El último minuto se avisa en la pantalla
-                let now = (self.blocked(), self.at_google(), off_in.is_some_and(|s| s <= 60));
+                let now = (self.blocked(), self.at_google());
                 let changed = now != before;
                 before = now;
-                if off_in == Some(0) {
-                    lock(&self.off_at).take();
-                    let _ = self.shut_down();
-                }
                 if ended || music || changed {
                     self.notify("state");
                 }
@@ -465,6 +458,7 @@ impl Tv for SharedTv {
         }
         match &*lock(&self.open) {
             Some(Open { kind: Kind::Web(session), .. }) if session.controllable() => session.send(input),
+            Some(open) if open.is_plain() && input == Input::Back => self.native.send(Input::PageBack),
             Some(_) => self.native.send(input),
             None => match &*lock(&self.music) {
                 Some(music) if music.front => music.session.send(input),
@@ -480,7 +474,7 @@ impl Tv for SharedTv {
         let home = lock(&self.db).home().unwrap_or_default();
         let mut open = lock(&self.open).as_ref().map(|o| {
             let web = matches!(&o.kind, Kind::Web(s) if s.controllable());
-            json!({ "name": o.name, "controllable": web || self.native.ready(), "web": web, "signingIn": o.signing_in })
+            json!({ "name": o.name, "controllable": web || self.native.ready(), "web": web, "signingIn": o.signing_in, "plain": o.is_plain() && !o.signing_in })
         });
         let music = lock(&self.music).as_ref().map(|m| {
             if m.front && open.is_none() {
@@ -500,7 +494,6 @@ impl Tv for SharedTv {
             "message": self.network.message(),
             "blocked": self.blocked(),
             "google": self.at_google(),
-            "offIn": self.off_in(),
         })
     }
 
@@ -581,25 +574,11 @@ impl Tv for SharedTv {
             }
             self.close_parked();
         }
-        let session = Session::open_to_sign_in(&browser, &self.dir, url, music)
+        let session = Session::open_plain(&browser, &self.dir, self.block_ads(), url, music)
             .map_err(|e| format!("No se pudo abrir {}: {e}", app.name))?;
         self.set_open(Open { id, name: app.name, kind: Kind::Web(session), signing_in: true });
         self.notify("state");
         Ok(())
-    }
-
-    fn power_off(&self, minutes: Option<u32>) -> Result<(), String> {
-        if minutes == Some(0) {
-            return self.shut_down();
-        }
-        *lock(&self.off_at) = minutes.map(|m| Instant::now() + Duration::from_secs(u64::from(m) * 60));
-        self.notify("state");
-        Ok(())
-    }
-
-    fn spin(&self, options: Vec<String>) {
-        self.go_home();
-        let _ = self.app.emit("spin", options);
     }
 
     fn show_ambient(&self) {

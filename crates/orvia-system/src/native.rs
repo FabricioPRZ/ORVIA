@@ -100,6 +100,8 @@ mod device {
     const BTN_LEFT: u16 = 0x110;
     const SHIFT: u16 = 42;
     const ALTGR: u16 = 100;
+    const CTRL: u16 = 29;
+    const ALT: u16 = 56;
 
     #[repr(C)]
     struct Setup {
@@ -305,7 +307,9 @@ mod device {
                 Input::Left => self.tap(105, None),
                 Input::Right => self.tap(106, None),
                 Input::Select => self.tap(28, None),
-                Input::Back => self.tap(1, None),
+                Input::Back | Input::Escape => self.tap(1, None),
+                Input::PageBack => self.tap(105, Some(ALT)),
+                Input::CloseTab => self.tap(17, Some(CTRL)),
                 Input::Play => self.tap(57, None),
                 Input::Backspace => self.tap(14, None),
                 Input::Click => self.tap(BTN_LEFT, None),
@@ -339,7 +343,7 @@ mod device {
 #[cfg(not(target_os = "linux"))]
 mod device {
     use super::{Input, step};
-    use enigo::{Axis, Button, Coordinate, Direction::Click, Enigo, Key, Keyboard, Mouse, Settings};
+    use enigo::{Axis, Button, Coordinate, Direction::{Click, Press, Release}, Enigo, InputResult, Key, Keyboard, Mouse, Settings};
 
     pub struct Device {
         enigo: Enigo,
@@ -353,6 +357,13 @@ mod device {
             Ok(Self { enigo, wheel: 0.0 })
         }
 
+        fn combo(&mut self, modifier: Key, key: Key) -> InputResult<()> {
+            self.enigo.key(modifier, Press)?;
+            let result = self.enigo.key(key, Click);
+            self.enigo.key(modifier, Release)?;
+            result
+        }
+
         pub fn send(&mut self, input: Input) {
             let key = match &input {
                 Input::Up => Some(Key::UpArrow),
@@ -360,7 +371,7 @@ mod device {
                 Input::Left => Some(Key::LeftArrow),
                 Input::Right => Some(Key::RightArrow),
                 Input::Select => Some(Key::Return),
-                Input::Back => Some(Key::Escape),
+                Input::Back | Input::Escape => Some(Key::Escape),
                 Input::Play => Some(Key::Space),
                 Input::Backspace => Some(Key::Backspace),
                 Input::VolumeUp => Some(Key::VolumeUp),
@@ -370,6 +381,11 @@ mod device {
             };
             let result = match (key, input) {
                 (Some(key), _) => self.enigo.key(key, Click),
+                // En macOS, Comando y corchete; en Windows, Alt y flecha
+                (_, Input::PageBack) if cfg!(target_os = "macos") => self.combo(Key::Meta, Key::Unicode('[')),
+                (_, Input::PageBack) => self.combo(Key::Alt, Key::LeftArrow),
+                (_, Input::CloseTab) if cfg!(target_os = "macos") => self.combo(Key::Meta, Key::Unicode('w')),
+                (_, Input::CloseTab) => self.combo(Key::Control, Key::Unicode('w')),
                 (_, Input::Click) => self.enigo.button(Button::Left, Click),
                 (_, Input::Move(x, y)) => {
                     self.enigo.move_mouse(step(x, 500.0), step(y, 500.0), Coordinate::Rel)

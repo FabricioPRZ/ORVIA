@@ -2,7 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 export type Target = { web: string } | { program: string } | { section: string };
 export type AppEntry = { id: string; name: string; target: Target };
-export type WidgetKind = "clock" | "weather" | "note" | "photos" | "music" | "countdown";
+export type WidgetKind = "clock" | "weather" | "note" | "photos" | "music" | "countdown" | "calendar" | "forecast" | "sun" | "clocks" | "tasks";
 export type Widget = { kind: WidgetKind; x: number; y: number; size: "small" | "medium" | "large"; glass: boolean };
 export type City = { name: string; latitude: number; longitude: number };
 export type Home = {
@@ -11,6 +11,8 @@ export type Home = {
   city: City | null;
   note: string;
   countdown: { name: string; date: string } | null;
+  clocks: { name: string; zone: string }[];
+  tasks: { text: string; done: boolean }[];
   own_network: boolean;
   block_ads: boolean;
   ambient: boolean;
@@ -36,8 +38,6 @@ export type TvState = {
   music: Music | null;
   wifi: boolean;
   message: string | null;
-  /** Segundos que faltan para apagar el equipo. */
-  offIn: number | null;
 };
 export type RemoteInfo = {
   url: string;

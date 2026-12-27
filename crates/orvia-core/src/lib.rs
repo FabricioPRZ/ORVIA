@@ -3,7 +3,7 @@ mod home;
 mod platform;
 
 pub use catalog::{CatalogEntry, Kind, catalog};
-pub use home::{App, City, Countdown, Home, Size, Target, Widget, WidgetKind};
+pub use home::{App, City, ClockCity, Countdown, Home, Size, Target, Task, Widget, WidgetKind};
 pub use platform::Platform;
 use serde::{Deserialize, Serialize};
 

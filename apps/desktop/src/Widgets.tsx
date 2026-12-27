@@ -36,29 +36,36 @@ function sky(code: number): [keyof typeof SKY, string] {
   return ["storm", "Tormenta"];
 }
 
-type Forecast = { now: number; code: number; max: number; min: number };
+type Day = { date: string; code: number; max: number; min: number; rise: string; set: string };
+type Forecast = { now: number; code: number; days: Day[] };
+type Sky = { city: City | null; forecast: Forecast | null; failed: boolean };
 
-function Weather({ city }: { city: City | null }) {
+/** Un solo pedido para todos los widgets que usan el clima. */
+function useSky(city: City | null, wanted: boolean): Sky {
   const [forecast, setForecast] = useState<Forecast | null>(null);
   const [failed, setFailed] = useState(false);
 
   useEffect(() => {
     setForecast(null);
-    if (!city) return;
+    if (!city || !wanted) return;
     let live = true;
     const url = `https://api.open-meteo.com/v1/forecast?latitude=${city.latitude}&longitude=${city.longitude}`
-      + "&current=temperature_2m,weather_code&daily=temperature_2m_max,temperature_2m_min&forecast_days=1&timezone=auto";
+      + "&current=temperature_2m,weather_code&daily=weather_code,temperature_2m_max,temperature_2m_min,sunrise,sunset"
+      + "&forecast_days=5&timezone=auto";
     let timer = 0;
     const load = async () => {
       let next = 30 * 60_000;
       try {
         const r = await fetch(url);
         if (!r.ok) throw new Error(`clima: ${r.status}`);
-        const d = await r.json();
+        const { current, daily } = await r.json();
         if (!live) return;
         setForecast({
-          now: d.current.temperature_2m, code: d.current.weather_code,
-          max: d.daily.temperature_2m_max[0], min: d.daily.temperature_2m_min[0],
+          now: current.temperature_2m, code: current.weather_code,
+          days: daily.time.map((date: string, i: number) => ({
+            date, code: daily.weather_code[i], max: daily.temperature_2m_max[i], min: daily.temperature_2m_min[i],
+            rise: daily.sunrise[i], set: daily.sunset[i],
+          })),
         });
         setFailed(false);
       } catch (e) {
@@ -71,20 +78,143 @@ function Weather({ city }: { city: City | null }) {
     };
     load();
     return () => { live = false; clearTimeout(timer); };
-  }, [city?.latitude, city?.longitude]);
+  }, [city?.latitude, city?.longitude, wanted]);
 
+  return { city, forecast, failed };
+}
+
+function NoSky({ city, failed }: Sky) {
   if (!city) return <div className="card"><p>Elige tu ciudad desde el teléfono</p></div>;
-  if (!forecast)
-    return <div className="card"><b>{city.name}</b><p>{failed ? "Sin datos del clima" : "Cargando clima…"}</p></div>;
+  return <div className="card"><b>{city.name}</b><p>{failed ? "Sin datos del clima" : "Cargando clima…"}</p></div>;
+}
+
+function Weather(data: Sky) {
+  const { city, forecast } = data;
+  if (!city || !forecast) return <NoSky {...data} />;
   const [icon, label] = sky(forecast.code);
+  const [today] = forecast.days;
   return (
     <div className="card weather">
       <svg viewBox="0 0 24 24" aria-hidden><path d={SKY[icon]} /></svg>
       <strong>{Math.round(forecast.now)}°</strong>
       <div>
         <b>{city.name}</b>
-        <p>{label} · {Math.round(forecast.max)}° / {Math.round(forecast.min)}°</p>
+        <p>{label} · {Math.round(today.max)}° / {Math.round(today.min)}°</p>
       </div>
+    </div>
+  );
+}
+
+/** Fecha AAAA-MM-DD como día local, sin que la zona horaria la cambie. */
+function day(date: string) {
+  const [y, m, d] = date.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
+function Days(data: Sky) {
+  if (!data.city || !data.forecast) return <NoSky {...data} />;
+  return (
+    <div className="card forecast">
+      {data.forecast.days.map(({ date, code, max, min }, i) => {
+        const [icon, label] = sky(code);
+        return (
+          <div key={date}>
+            <b>{i ? day(date).toLocaleDateString("es", { weekday: "short" }) : "hoy"}</b>
+            <svg viewBox="0 0 24 24" role="img" aria-label={label}><path d={SKY[icon]} /></svg>
+            <span>{Math.round(max)}°</span>
+            <p>{Math.round(min)}°</p>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+const MOONS = ["Luna nueva", "Luna creciente", "Cuarto creciente", "Gibosa creciente", "Luna llena", "Gibosa menguante", "Cuarto menguante", "Luna menguante"];
+
+/** Edad de la Luna, de 0 a 1, desde una luna nueva conocida (6 de enero de 2000, 18:14 UTC). */
+function moonAge(now: Date) {
+  const cycles = (now.getTime() - Date.UTC(2000, 0, 6, 18, 14)) / 86_400_000 / 29.530588853;
+  return cycles - Math.floor(cycles);
+}
+
+/** Parte iluminada vista desde el hemisferio norte: crece por la derecha. */
+function moonShape(age: number) {
+  const bulge = 9 * Math.cos(2 * Math.PI * age); // el borde de la sombra es media elipse
+  const right = age < 0.5;
+  return `M12 3A9 9 0 0 ${right ? 1 : 0} 12 21A${Math.abs(bulge)} 9 0 0 ${bulge > 0 === right ? 0 : 1} 12 3Z`;
+}
+
+function Sun({ sky: data, now }: { sky: Sky; now: Date }) {
+  if (!data.city || !data.forecast) return <NoSky {...data} />;
+  const [today] = data.forecast.days;
+  const age = moonAge(now);
+  // Open-Meteo da la hora de la ciudad: se muestra tal cual, sin convertirla
+  const hour = (text: string) => { const [h, m] = text.slice(11).split(":").map(Number); return new Date(2000, 0, 1, h, m).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); };
+  return (
+    <div className="card sun">
+      <svg viewBox="0 0 24 24" aria-hidden><path d="M7 17a5 5 0 0 1 10 0M2 20.5h20M12 3v5M9 5.5 12 2.5l3 3M4.5 10.5 6 12M19.5 10.5 18 12" /></svg>
+      <div><p>Amanece</p><b>{hour(today.rise)}</b></div>
+      <svg viewBox="0 0 24 24" aria-hidden><path d="M7 17a5 5 0 0 1 10 0M2 20.5h20M12 2.5v5M9 5 12 8l3-3M4.5 10.5 6 12M19.5 10.5 18 12" /></svg>
+      <div><p>Anochece</p><b>{hour(today.set)}</b></div>
+      <svg className="moon" viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="12" r="9" /><path d={moonShape(age)} /></svg>
+      <div><p>Esta noche</p><b>{MOONS[Math.round(age * 8) % 8]}</b></div>
+    </div>
+  );
+}
+
+function Calendar({ now, event }: { now: Date; event: Home["countdown"] }) {
+  const y = now.getFullYear(), m = now.getMonth();
+  const before = (new Date(y, m, 1).getDay() + 6) % 7; // la semana empieza en lunes
+  const total = new Date(y, m + 1, 0).getDate();
+  const marked = event && day(event.date);
+  return (
+    <div className="card calendar">
+      <b>{now.toLocaleDateString("es", { month: "long", year: "numeric" })}</b>
+      <div>
+        {["L", "M", "X", "J", "V", "S", "D"].map((d) => <small key={d}>{d}</small>)}
+        {Array.from({ length: before }, (_, i) => <i key={`v${i}`} />)}
+        {Array.from({ length: total }, (_, i) => {
+          const special = marked && marked.getFullYear() === y && marked.getMonth() === m && marked.getDate() === i + 1;
+          return <span key={i} className={i + 1 === now.getDate() ? "today" : special ? "marked" : ""}>{i + 1}</span>;
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Clocks({ now, clocks }: { now: Date; clocks: Home["clocks"] }) {
+  if (!clocks.length) return <div className="card"><p>Elige las ciudades desde el teléfono</p></div>;
+  const read = (zone: string) => {
+    try {
+      const today = now.toLocaleDateString("es", { weekday: "long" }), there = now.toLocaleDateString("es", { weekday: "long", timeZone: zone });
+      return [now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", timeZone: zone }), there === today ? "hoy" : there];
+    } catch { return ["--:--", "zona desconocida"]; }
+  };
+  return (
+    <div className="card clocks">
+      {clocks.map(({ name, zone }) => {
+        const [time, when] = read(zone);
+        return <div key={zone + name}><p>{name}</p><b>{time}</b><p>{when}</p></div>;
+      })}
+    </div>
+  );
+}
+
+function Tasks({ tasks }: { tasks: Home["tasks"] }) {
+  if (!tasks.length) return <div className="card"><p>Escribe tu lista desde el teléfono</p></div>;
+  const left = tasks.filter((t) => !t.done).length;
+  return (
+    <div className="card tasks">
+      <b>{left ? `Pendientes: ${left}` : "Todo listo"}</b>
+      <ul>
+        {tasks.map((t, i) => (
+          <li key={i} className={t.done ? "done" : ""}>
+            <svg viewBox="0 0 24 24" aria-hidden><circle cx="12" cy="12" r="9" />{t.done && <path d="M8 12.2l2.8 2.8L16 9.5" />}</svg>
+            <span>{t.text}</span>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }
@@ -157,11 +287,19 @@ function Countdown({ event, now }: { event: Home["countdown"]; now: Date }) {
 
 type Props = { home: Home; now: Date; music: Music | null; inert: boolean };
 
+const FROM_SKY: Widget["kind"][] = ["weather", "forecast", "sun"];
+
 export function Widgets({ home, now, music, inert }: Props) {
+  const data = useSky(home.city, home.widgets.some((w) => FROM_SKY.includes(w.kind)));
   const content = (kind: Widget["kind"]) => {
     switch (kind) {
       case "clock": return <Clock now={now} />;
-      case "weather": return <Weather city={home.city} />;
+      case "weather": return <Weather {...data} />;
+      case "forecast": return <Days {...data} />;
+      case "sun": return <Sun sky={data} now={now} />;
+      case "calendar": return <Calendar now={now} event={home.countdown} />;
+      case "clocks": return <Clocks now={now} clocks={home.clocks} />;
+      case "tasks": return <Tasks tasks={home.tasks} />;
       case "photos": return <Photos />;
       case "music": return <Player music={music} />;
       case "countdown": return <Countdown event={home.countdown} now={now} />;

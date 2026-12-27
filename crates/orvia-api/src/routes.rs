@@ -32,16 +32,6 @@ pub(crate) struct Switch {
     on: bool,
 }
 
-#[derive(Deserialize)]
-pub(crate) struct Delay {
-    minutes: Option<u32>,
-}
-
-#[derive(Deserialize)]
-pub(crate) struct Options {
-    options: Vec<String>,
-}
-
 pub(crate) async fn page() -> Html<&'static str> {
     Html(include_str!("page/index.html"))
 }
@@ -52,6 +42,15 @@ pub(crate) async fn style() -> impl IntoResponse {
 
 pub(crate) async fn script() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("page/page.js"))
+}
+
+/// Icono y nombre al añadir el control a la pantalla de inicio del teléfono.
+pub(crate) async fn icon() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "image/png")], include_bytes!("page/icon.png"))
+}
+
+pub(crate) async fn manifest() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "application/manifest+json")], include_str!("page/manifest.json"))
 }
 
 /// Los programas externos y la base de datos bloquean: fuera del hilo del servidor.
@@ -96,28 +95,6 @@ pub(crate) async fn media(State(ctx): State<Context>, Json(m): Json<MediaAction>
 
 pub(crate) async fn sign_in(State(ctx): State<Context>, Json(s): Json<Switch>) -> Result<StatusCode, Failure> {
     run(ctx, move |tv| tv.sign_in(s.on)).await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-pub(crate) async fn power(State(ctx): State<Context>, Json(d): Json<Delay>) -> Result<StatusCode, Failure> {
-    run(ctx, move |tv| match d.minutes {
-        Some(m) if m > 600 => Err("como máximo, 10 horas".into()),
-        minutes => tv.power_off(minutes),
-    })
-    .await?;
-    Ok(StatusCode::NO_CONTENT)
-}
-
-pub(crate) async fn spin(State(ctx): State<Context>, Json(s): Json<Options>) -> Result<StatusCode, Failure> {
-    run(ctx, move |tv| {
-        let fits = |text: &String| !text.trim().is_empty() && text.chars().count() <= 40;
-        if !(2..=20).contains(&s.options.len()) || !s.options.iter().all(fits) {
-            return Err("Escribe de 2 a 20 opciones, de hasta 40 letras".into());
-        }
-        tv.spin(s.options);
-        Ok(())
-    })
-    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

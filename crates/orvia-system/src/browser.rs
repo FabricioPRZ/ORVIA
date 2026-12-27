@@ -9,7 +9,7 @@ use std::{
     fs, io,
     path::{Path, PathBuf},
     sync::{Arc, Mutex},
-    time::Duration,
+    time::{Duration, Instant},
 };
 use tokio::{sync::mpsc, time::timeout};
 use tokio_tungstenite::{connect_async, tungstenite::Message};
@@ -207,6 +207,8 @@ impl Session {
         let base = browser.profile.clone().unwrap_or_else(|| data_dir.join("browsers"));
         let profile = base.join(folder);
         fs::create_dir_all(&profile)?;
+        #[cfg(target_os = "linux")]
+        close_leftover(&profile);
         if browser.name == "Brave" {
             enable_widevine(&profile)?;
         }
@@ -305,21 +307,44 @@ async fn endpoint(port_file: &Path) -> Result<String, Error> {
     Err("el navegador no abrió su puerto de control".into())
 }
 
-/// Puntero dibujado sobre la página: los eventos sintéticos no mueven el del sistema.
-const CURSOR: &str = r#"((x, y) => {
-  let c = document.getElementById("orvia-cursor");
-  const parent = document.fullscreenElement || document.documentElement;
-  if (!c) {
-    c = document.createElement("div");
-    c.id = "orvia-cursor";
-    c.style.cssText = "all:initial;position:fixed;width:26px;height:26px;margin:-13px;border-radius:50%;background:#ffffffd9;border:2px solid #0009;box-sizing:border-box;pointer-events:none;z-index:2147483647;transition:opacity .3s";
-  }
-  if (c.parentNode !== parent) parent.append(c);
-  c.style.left = x + "px"; c.style.top = y + "px"; c.style.opacity = 1;
-  clearTimeout(window.__orviaCursor);
-  window.__orviaCursor = setTimeout(() => { c.style.opacity = 0; }, 3000);
-  return [innerWidth, innerHeight];
-})"#;
+/// Si ORVIA se cerró de golpe, su navegador puede seguir abierto con este perfil: uno nuevo le
+/// pasaría la página y terminaría, y el teléfono se quedaría sin nada que controlar.
+#[cfg(target_os = "linux")]
+fn close_leftover(profile: &Path) {
+    // El navegador deja aquí un enlace «equipo-pid»
+    let Some(pid) = fs::read_link(profile.join("SingletonLock"))
+        .ok()
+        .and_then(|lock| lock.to_str()?.rsplit('-').next()?.parse::<libc::pid_t>().ok())
+        .filter(|pid| *pid > 1)
+    else {
+        return;
+    };
+    // El número puede ser ya de otro programa
+    let ours = || {
+        fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|line| {
+            String::from_utf8_lossy(&line).split('\0').any(|arg| arg == format!("--user-data-dir={}", profile.display()))
+        })
+    };
+    for signal in [libc::SIGTERM, libc::SIGKILL] {
+        if !ours() {
+            return;
+        }
+        // SAFETY: solo envía una señal al navegador que ORVIA abrió con este perfil
+        unsafe { libc::kill(pid, signal) };
+        for _ in 0..30 {
+            if !ours() {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+/// Flecha del puntero, desde la punta. La dibuja el navegador por encima de todo: no depende
+/// de la página, así que también se ve sobre ventanas, marcos y video a pantalla completa.
+const ARROW: [(f64, f64); 4] = [(0.0, 0.0), (0.0, 34.0), (9.5, 25.0), (24.0, 24.0)];
+/// Tiempo sin moverse antes de ocultarlo.
+const CURSOR_REST: Duration = Duration::from_secs(4);
 
 struct Page {
     size: (f64, f64),
@@ -372,9 +397,26 @@ impl Page {
     }
 
     fn cursor(&self) -> (&'static str, Value) {
-        let expression = format!("{CURSOR}({}, {})", self.at.0, self.at.1);
-        ("Runtime.evaluate", json!({ "expression": expression, "returnByValue": true }))
+        let quad: Vec<f64> =
+            ARROW.iter().flat_map(|(x, y)| [self.at.0 + x, self.at.1 + y]).collect();
+        ("Overlay.highlightQuad", json!({
+            "quad": quad,
+            "color": { "r": 255, "g": 255, "b": 255, "a": 0.95 },
+            "outlineColor": { "r": 0, "g": 0, "b": 0, "a": 0.85 },
+        }))
     }
+}
+
+/// Una pestaña o ventana del navegador.
+struct Tab {
+    session: String,
+    /// Falso para anuncios que se abren detrás y páginas precargadas.
+    visible: bool,
+}
+
+/// La que se ve; si hay varias, la última en abrirse.
+fn current(tabs: &[Tab]) -> Option<&str> {
+    tabs.iter().rfind(|t| t.visible).or(tabs.last()).map(|t| t.session.as_str())
 }
 
 /// Guarda los botones de la página (siguiente, pausa…) para poder pulsarlos desde fuera.
@@ -434,23 +476,49 @@ async fn drive(
     let attach = json!({ "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true });
     link.call(None, "Target.setAutoAttach", attach).await?;
 
-    // Pestañas en orden de apertura; se controla la última, que es la visible
-    let mut tabs: Vec<String> = Vec::new();
+    let mut tabs: Vec<Tab> = Vec::new();
+    // Preguntas de visibilidad sin responder: id de la llamada y pestaña
+    let mut asked: Vec<(u64, String)> = Vec::new();
+    // Aviso de la página (confirmar, escribir…) que bloquea todo hasta responderlo
+    let mut dialog: Option<String> = None;
+    let mut moved: Option<Instant> = None;
     let mut page = Page { size: (1280.0, 720.0), at: (640.0, 360.0) };
     let mut window = None;
-    let (mut ask_window, mut ask_media) = (0, 0);
-    let mut clock = tokio::time::interval(Duration::from_secs(1));
+    let (mut ask_window, mut ask_media, mut ask_size) = (0, 0, 0);
+    let mut clock = tokio::time::interval(Duration::from_millis(500));
     loop {
         tokio::select! {
             // Lo enviado antes de que haya página espera en la cola
             order = rx.recv(), if !tabs.is_empty() => {
                 let Some(order) = order else { return Ok(()) };
-                let Some(tab) = tabs.last().map(String::as_str) else { continue };
+                let Some(tab) = current(&tabs) else { continue };
                 match order {
                     Order::Quit => { link.call(None, "Browser.close", json!({})).await?; }
-                    Order::Input(input) => for (method, params) in page.calls(input) {
-                        link.call(Some(tab), method, params).await?;
-                    },
+                    Order::Input(input) => {
+                        if let Some(owner) = &dialog {
+                            let accept = match input {
+                                Input::Select | Input::Click => true,
+                                Input::Back => false,
+                                _ => continue,
+                            };
+                            let params = json!({ "accept": accept });
+                            link.call(Some(owner), "Page.handleJavaScriptDialog", params).await?;
+                            continue;
+                        }
+                        if matches!(input, Input::Move(..)) {
+                            moved = Some(Instant::now());
+                        }
+                        // En una ventana recién abierta no hay a dónde volver: se cierra
+                        if matches!(input, Input::Back) && tabs.len() > 1 {
+                            let params = json!({ "expression": "document.fullscreenElement ? \
+                                document.exitFullscreen() : history.length > 1 ? history.back() : close()" });
+                            link.call(Some(tab), "Runtime.evaluate", params).await?;
+                            continue;
+                        }
+                        for (method, params) in page.calls(input) {
+                            link.call(Some(tab), method, params).await?;
+                        }
+                    }
                     Order::Media(action) => {
                         let name = match action {
                             Media::Toggle => "toggle",
@@ -474,9 +542,28 @@ async fn drive(
                     }
                 }
             }
-            _ = clock.tick(), if music.is_some() && !tabs.is_empty() => {
-                let params = json!({ "expression": "window.__orvia?.now()", "returnByValue": true });
-                ask_media = link.call(tabs.last().map(String::as_str), "Runtime.evaluate", params).await?;
+            _ = clock.tick(), if !tabs.is_empty() => {
+                asked.retain(|(_, s)| tabs.iter().any(|t| t.session == *s));
+                for tab in &tabs {
+                    // Una pestaña atascada no acumula preguntas
+                    if !asked.iter().any(|(_, s)| *s == tab.session) {
+                        let params = json!({ "expression": "document.visibilityState", "returnByValue": true });
+                        let id = link.call(Some(&tab.session), "Runtime.evaluate", params).await?;
+                        asked.push((id, tab.session.clone()));
+                    }
+                }
+                let tab = current(&tabs);
+                ask_size = link.call(tab, "Page.getLayoutMetrics", json!({})).await?;
+                if music.is_some() {
+                    let params = json!({ "expression": "window.__orvia?.now()", "returnByValue": true });
+                    ask_media = link.call(tab, "Runtime.evaluate", params).await?;
+                }
+                if moved.is_some_and(|at| at.elapsed() > CURSOR_REST) {
+                    moved = None;
+                    for tab in &tabs {
+                        link.call(Some(&tab.session), "Overlay.hideHighlight", json!({})).await?;
+                    }
+                }
             }
             message = incoming.next() => {
                 let text = match message {
@@ -491,9 +578,13 @@ async fn drive(
                     (Some("Target.attachedToTarget"), Some(s))
                         if event["params"]["targetInfo"]["type"] == "page" =>
                     {
-                        tabs.push(s.into());
+                        tabs.push(Tab { session: s.into(), visible: false });
+                        // Las ventanas que abre la página se quedan en blanco hasta darles paso
+                        link.call(Some(s), "Runtime.runIfWaitingForDebugger", json!({})).await?;
+                        for domain in ["Page.enable", "DOM.enable", "Overlay.enable"] {
+                            link.call(Some(s), domain, json!({})).await?;
+                        }
                         if music.is_some() {
-                            link.call(Some(s), "Page.enable", json!({})).await?;
                             let script = json!({ "source": MEDIA });
                             link.call(Some(s), "Page.addScriptToEvaluateOnNewDocument", script).await?;
                             // La página ya empezó sin el script: se recarga una vez
@@ -502,7 +593,19 @@ async fn drive(
                             ask_window = link.call(Some(s), "Browser.getWindowForTarget", json!({})).await?;
                         }
                     }
-                    (Some("Target.detachedFromTarget"), Some(s)) => tabs.retain(|t| t != s),
+                    (Some("Target.detachedFromTarget"), Some(s)) => {
+                        tabs.retain(|t| t.session != s);
+                        dialog = dialog.filter(|d| d != s);
+                    }
+                    (Some("Page.javascriptDialogOpening"), _) => if let Some(s) = event["sessionId"].as_str() {
+                        if ["alert", "beforeunload"].iter().any(|t| event["params"]["type"] == *t) {
+                            let params = json!({ "accept": true });
+                            link.call(Some(s), "Page.handleJavaScriptDialog", params).await?;
+                        } else {
+                            dialog = Some(s.into());
+                        }
+                    },
+                    (Some("Page.javascriptDialogClosed"), _) => dialog = None,
                     _ => {}
                 }
                 let id = event["id"].as_u64();
@@ -518,12 +621,19 @@ async fn drive(
                     }
                     continue;
                 }
-                // Respuesta del puntero: tamaño real de la página
-                if let Some([w, h]) = value.as_array().map(Vec::as_slice)
-                    && let (Some(w), Some(h)) = (w.as_f64(), h.as_f64())
-                        && w >= 1.0 && h >= 1.0 {
+                if id == Some(ask_size) {
+                    let view = &event["result"]["cssVisualViewport"];
+                    if let (Some(w), Some(h)) = (view["clientWidth"].as_f64(), view["clientHeight"].as_f64()) {
+                        if w >= 1.0 && h >= 1.0 {
                             page.size = (w, h);
                         }
+                    }
+                } else if let Some(i) = asked.iter().position(|(ask, _)| id == Some(*ask)) {
+                    let (_, session) = asked.swap_remove(i);
+                    if let Some(tab) = tabs.iter_mut().find(|t| t.session == session) {
+                        tab.visible = value == "visible";
+                    }
+                }
             }
         }
     }
@@ -550,14 +660,14 @@ mod tests {
                 let line = String::from_utf8_lossy(&buf[..n]).lines().next().unwrap_or("").to_owned();
                 let _ = tx.send(line);
                 let body = "<body style='margin:0;height:100vh'><input id=i autofocus><script>
-                    const say=t=>fetch('/'+t);
-                    onkeydown=e=>{ if(e.key!=='Unidentified') say('key-'+e.key) };
+                    const say=t=>fetch('/'+(opener?'otra-':'')+t);
+                    onkeydown=e=>{ if(e.key==='ArrowRight') open('/ventana'); if(e.key!=='Unidentified') say('key-'+e.key) };
                     onclick=e=>say('click-'+e.clientX+'-'+e.clientY);
                     i.oninput=()=>say('text-'+i.value);
                     const ms=navigator.mediaSession;
                     ms.metadata=new MediaMetadata({title:'Tema',artist:'Grupo',artwork:[{src:location.origin+'/a.jpg'}]});
                     ms.setActionHandler('nexttrack',()=>{ say('siguiente'); ms.playbackState='playing' });
-                    if (window.__orvia) say('ready')</script>";
+                    i.focus(); if (window.__orvia) setTimeout(()=>say('ready'),500)</script>";
                 let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
             }
@@ -591,10 +701,44 @@ mod tests {
         let playing = session.playing().unwrap();
         assert_eq!((playing.title.as_str(), playing.artist.as_str()), ("Tema", "Grupo"));
         assert!(playing.playing && playing.artwork.ends_with("/a.jpg"));
+        // Una ventana nueva carga, recibe el puntero y se cierra con Atrás
+        session.send(Input::Right);
+        wait("/ventana").await;
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        session.send(Input::Click);
+        wait("/otra-click").await;
+        session.send(Input::Back);
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        session.send(Input::Down);
+        wait("/key-ArrowDown").await;
         tokio::task::spawn_blocking(move || {
             session.close();
             assert!(!session.is_alive());
         }).await.unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn closes_only_its_own_leftover() {
+        let dir = std::env::temp_dir().join(format!("orvia-leftover-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        for (profile, closed) in [(dir.join("otro"), false), (dir.clone(), true)] {
+            let mut browser = std::process::Command::new("sh")
+                .args(["-c", "read x", "sh", &format!("--user-data-dir={}", profile.display())])
+                .stdin(std::process::Stdio::piped())
+                .spawn()
+                .unwrap();
+            // Espera a que el proceso ya sea `sh`
+            std::thread::sleep(Duration::from_millis(200));
+            let lock = dir.join("SingletonLock");
+            let _ = fs::remove_file(&lock);
+            std::os::unix::fs::symlink(format!("mi-equipo-{}", browser.id()), &lock).unwrap();
+            close_leftover(&dir);
+            assert_eq!(browser.try_wait().unwrap().is_some(), closed);
+            let _ = browser.kill();
+            let _ = browser.wait();
+        }
         fs::remove_dir_all(dir).unwrap();
     }
 
@@ -607,6 +751,16 @@ mod tests {
         let state: Value = serde_json::from_slice(&fs::read(dir.join("Local State")).unwrap()).unwrap();
         assert_eq!(state, json!({ "brave": { "x": 1, "widevine_opted_in": true }, "y": 2 }));
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn follows_the_visible_tab() {
+        let tab = |session: &str, visible| Tab { session: session.into(), visible };
+        assert_eq!(current(&[]), None);
+        assert_eq!(current(&[tab("a", false)]), Some("a"));
+        // Un anuncio abierto detrás no se queda con el puntero
+        assert_eq!(current(&[tab("a", true), tab("anuncio", false)]), Some("a"));
+        assert_eq!(current(&[tab("a", false), tab("nueva", true)]), Some("nueva"));
     }
 
     #[test]

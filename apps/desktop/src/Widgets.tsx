@@ -131,7 +131,7 @@ function Player({ music }: { music: Music | null }) {
         <p>{now.artist}</p>
         <div className="keys">
           <button aria-label="Anterior" onClick={act("previous")}><svg viewBox="0 0 24 24"><path d="M7 6v12M18 6.5v11L9.5 12Z" /></svg></button>
-          <button aria-label={now.playing ? "Pausar" : "Reproducir"} onClick={act("toggle")}>
+          <button data-main aria-label={now.playing ? "Pausar" : "Reproducir"} onClick={act("toggle")}>
             <svg viewBox="0 0 24 24"><path d={now.playing ? "M9 6v12M15 6v12" : "M8 5.5v13L18.5 12Z"} /></svg>
           </button>
           <button aria-label="Siguiente" onClick={act("next")}><svg viewBox="0 0 24 24"><path d="M17 6v12M6 6.5v11L14.5 12Z" /></svg></button>

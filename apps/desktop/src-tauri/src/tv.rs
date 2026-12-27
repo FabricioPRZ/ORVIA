@@ -57,6 +57,8 @@ struct Music {
 pub struct TvState {
     app: AppHandle,
     dir: PathBuf,
+    /// Extensión que bloquea anuncios, incluida con ORVIA.
+    adblock: Option<PathBuf>,
     pub db: Mutex<Database>,
     pub network: Network,
     open: Mutex<Option<Open>>,
@@ -83,7 +85,9 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 
 impl TvState {
     pub fn new(app: AppHandle, dir: PathBuf, db: Database) -> SharedTv {
+        let adblock = app.path().resource_dir().ok().map(|d| d.join("adblock"));
         SharedTv(Arc::new(Self {
+            adblock: adblock.filter(|d| d.join("manifest.json").is_file()),
             app,
             dir,
             db: Mutex::new(db),
@@ -125,6 +129,14 @@ impl TvState {
         }
     }
 
+    /// Sitio de la ventana recién bloqueada en la página abierta.
+    fn blocked(&self) -> Option<String> {
+        match lock(&self.open).as_ref() {
+            Some(Open { kind: Kind::Web(session), .. }) => session.blocked(),
+            _ => None,
+        }
+    }
+
     pub fn close_music(&self) {
         let music = lock(&self.music).take();
         if let Some(mut music) = music {
@@ -158,7 +170,7 @@ impl TvState {
                 music.session.media(Media::Pause);
             }
             self.hide_music();
-            let session = Session::open(&browser, &self.dir, url, false).map_err(failed)?;
+            let session = Session::open(&browser, &self.dir, self.adblock.as_deref(), url, false).map_err(failed)?;
             self.set_open(Open { name: app.name, kind: Kind::Web(session) });
             return Ok(());
         }
@@ -169,7 +181,7 @@ impl TvState {
                 return Ok(());
             }
         self.close_music();
-        let session = Session::open(&browser, &self.dir, url, true).map_err(failed)?;
+        let session = Session::open(&browser, &self.dir, self.adblock.as_deref(), url, true).map_err(failed)?;
         let music = Music { id: app.id, name: app.name, session, front: true, playing: None };
         let other = lock(&self.music).replace(music);
         if let Some(mut other) = other {
@@ -216,6 +228,7 @@ impl SharedTv {
     /// Detecta que la app se cerró por su cuenta.
     pub fn watch_app(self) {
         thread::spawn(move || {
+            let mut blocked = None;
             loop {
                 thread::sleep(Duration::from_secs(1));
                 let ended = {
@@ -227,7 +240,10 @@ impl SharedTv {
                     ended
                 };
                 let music = self.refresh_music();
-                if ended || music {
+                let popup = self.blocked();
+                let new_popup = popup != blocked;
+                blocked = popup;
+                if ended || music || new_popup {
                     self.notify("state");
                 }
                 if ended {
@@ -247,6 +263,13 @@ impl SharedTv {
                 let before = (self.network.hotspot(), self.network.message());
                 let own = lock(&self.db).home().is_ok_and(|h| h.own_network);
                 self.network.tick(own, in_use());
+                // Sin internet, una página web tapa el código para volver a conectarse
+                if before.0.is_none() && self.network.hotspot().is_some() {
+                    let web = matches!(&*lock(&self.open), Some(Open { kind: Kind::Web(_), .. }));
+                    if web || lock(&self.music).as_ref().is_some_and(|m| m.front) {
+                        self.close_app();
+                    }
+                }
                 if before != (self.network.hotspot(), self.network.message()) {
                     self.notify("state");
                 }
@@ -276,6 +299,7 @@ impl Tv for SharedTv {
             Some(_) => self.native.send(input),
             None => match &*lock(&self.music) {
                 Some(music) if music.front => music.session.send(input),
+                Some(music) if input == Input::Play => music.session.media(Media::Toggle),
                 _ => {
                     let _ = self.app.emit("remote-command", input);
                 }
@@ -305,6 +329,7 @@ impl Tv for SharedTv {
             "installs": *lock(&self.installs),
             "wifi": self.network.available() || self.network.hotspot().is_some(),
             "message": self.network.message(),
+            "blocked": self.blocked(),
         })
     }
 

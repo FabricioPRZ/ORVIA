@@ -70,11 +70,27 @@ function edit(change) {
 // ── Conexión ────────────────────────────────────────────────────────────────
 
 function connect() {
-  ws = new WebSocket(`ws://${location.host}/ws`);
-  ws.onopen = () => { say("Conectado"); refresh().catch(console.error); showPhoto(); };
-  ws.onmessage = () => { refresh().catch(console.error); };
-  ws.onclose = () => { say("Reconectando…"); setTimeout(connect, 2000); };
+  const socket = ws = new WebSocket(`ws://${location.host}/ws`);
+  heard = Date.now();
+  ws.onopen = () => { heard = Date.now(); say("Conectado"); refresh().catch(console.error); showPhoto(); };
+  ws.onmessage = ({ data }) => { heard = Date.now(); if (data !== "pong") refresh().catch(console.error); };
+  ws.onclose = () => { if (ws === socket) { say("Reconectando…"); setTimeout(connect, 1500); } };
 }
+
+/** Un Wi-Fi que se duerme deja la conexión muerta sin avisar: se pregunta y se abre otra. */
+let heard = 0;
+function check() {
+  if (document.hidden) return;
+  if (Date.now() - heard > 7000) {
+    const old = ws;
+    ws = null;
+    old?.close();
+    say("Reconectando…");
+    connect();
+  } else if (ws?.readyState === 1) ws.send("ping");
+}
+setInterval(check, 2500);
+document.addEventListener("visibilitychange", check);
 
 async function refresh() {
   tv = await api("/api/state");
@@ -143,6 +159,8 @@ $("type").onsubmit = (e) => {
     dx = dy = 0;
   };
   track.onpointerdown = (e) => {
+    // Si el teléfono perdió el final de un toque, el siguiente empieza de cero
+    if (e.isPrimary) fingers.clear();
     track.setPointerCapture(e.pointerId);
     track.classList.add("touched");
     if (!fingers.size) { travel = most = dx = dy = 0; start = e.timeStamp; }
@@ -193,6 +211,8 @@ function render() {
     ? (open.music ? "Inicio la deja sonando de fondo" : "Abierta en la TV")
     : "Falta un permiso en el equipo para manejarla: instala ORVIA con el paquete .deb"));
   $("open").lastElementChild.textContent = open?.music ? "Inicio" : "Cerrar";
+  $("blocked").hidden = !tv.blocked;
+  if (tv.blocked) $("blocked").firstElementChild.lastChild.textContent = tv.blocked;
   $("track").firstElementChild.textContent = open
     ? "Desliza para mover el puntero y toca para hacer clic. Con dos dedos, sube o baja la página."
     : "Desliza para elegir y toca para abrir";

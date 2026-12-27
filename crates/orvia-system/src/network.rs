@@ -12,7 +12,9 @@ use std::{
 
 const PROFILE: &str = "orvia-hotspot";
 /// Tiempo sin conexión antes de crear la red propia.
-const GRACE: Duration = Duration::from_secs(45);
+const GRACE: Duration = Duration::from_secs(25);
+/// Tiempo con el Wi-Fi apagado antes de volver a encenderlo.
+const RADIO: Duration = Duration::from_secs(8);
 /// Cada cuánto se suelta la red propia, si nadie la usa, para volver a la de siempre.
 const RETRY: Duration = Duration::from_secs(180);
 
@@ -39,6 +41,8 @@ struct State {
     hotspot: Option<Hotspot>,
     wifis: Vec<Wifi>,
     offline_since: Option<Instant>,
+    /// Ya se intentó encender el Wi-Fi en este corte.
+    radio_tried: bool,
     hotspot_since: Instant,
     pending: Option<(String, String)>,
     message: Option<String>,
@@ -87,6 +91,8 @@ struct Device {
     name: String,
     wifi: bool,
     ready: bool,
+    /// El sistema la gestiona, aunque el Wi-Fi esté apagado.
+    managed: bool,
     online: bool,
 }
 
@@ -96,6 +102,7 @@ impl Network {
             hotspot: None,
             wifis: vec![],
             offline_since: None,
+            radio_tried: false,
             hotspot_since: Instant::now(),
             pending: None,
             message: None,
@@ -116,6 +123,7 @@ impl Network {
             .map(|f| Device {
                 wifi: f[1] == "wifi",
                 ready: f[2] != "unavailable" && f[2] != "unmanaged",
+                managed: f[2] != "unmanaged",
                 online: f[2] == "connected" && f[3] != PROFILE,
                 name: f[0].clone(),
             })
@@ -123,7 +131,7 @@ impl Network {
     }
 
     pub fn available(&self) -> bool {
-        self.devices().is_ok_and(|d| d.iter().any(|d| d.wifi && d.ready))
+        self.devices().is_ok_and(|d| d.iter().any(|d| d.wifi && d.managed))
     }
 
     pub fn hotspot(&self) -> Option<Hotspot> {
@@ -195,7 +203,9 @@ impl Network {
         let Ok(devices) = self.devices() else { return };
         let active = self.hotspot().is_some();
         if devices.iter().any(|d| d.online) {
-            self.state().offline_since = None;
+            let mut state = self.state();
+            (state.offline_since, state.radio_tried) = (None, false);
+            drop(state);
             if active {
                 self.stop_hotspot(); // volvió el cable
             }
@@ -216,12 +226,30 @@ impl Network {
             return;
         }
         let since = *self.state().offline_since.get_or_insert_with(Instant::now);
+        // Con el Wi-Fi apagado no hay red conocida ni propia: sin él se pierde el control
+        let off = !devices.iter().any(|d| d.wifi && d.ready) && devices.iter().any(|d| d.wifi && d.managed);
+        if off && since.elapsed() >= RADIO && !self.state().radio_tried {
+            self.state().radio_tried = true;
+            let result = (self.run)(&["radio", "wifi", "on"]);
+            if let Err(e) = &result {
+                tracing::warn!("no se pudo encender el Wi-Fi: {e}");
+            }
+            // Vuelve a contar: así la tarjeta puede encontrar antes la red de siempre
+            let mut state = self.state();
+            state.offline_since = Some(Instant::now());
+            state.message = Some(match result {
+                Ok(_) => "El Wi-Fi estaba apagado. Lo encendí para no perder el control.".into(),
+                Err(_) => "El Wi-Fi está apagado y no pude encenderlo. Enciéndelo en el equipo.".into(),
+            });
+            return;
+        }
         if since.elapsed() >= GRACE {
             if let Some(d) = devices.iter().find(|d| d.wifi && d.ready) {
                 self.start_hotspot(&d.name);
             }
             // Si la tarjeta no puede, se reintenta tras otra espera
-            self.state().offline_since = Some(Instant::now());
+            let mut state = self.state();
+            (state.offline_since, state.radio_tried) = (Some(Instant::now()), false);
         }
     }
 
@@ -269,9 +297,10 @@ impl Network {
         self.forget_hotspot();
         let ssid = "ORVIA";
         let password = random_password();
+        // En 2,4 GHz: en 5 GHz muchas tarjetas de portátil no pueden emitir
         let started = (self.run)(&[
             "--wait", "30", "device", "wifi", "hotspot", "ifname", device, "con-name", PROFILE, "ssid", ssid,
-            "password", &password,
+            "band", "bg", "password", &password,
         ])
         .and_then(|_| (self.run)(&["-g", "IP4.ADDRESS", "device", "show", device]));
         let ip = started.and_then(|text| {
@@ -283,6 +312,7 @@ impl Network {
                 let mut state = self.state();
                 state.hotspot = Some(Hotspot { ssid: ssid.into(), password, ip });
                 state.hotspot_since = Instant::now();
+                state.message = None;
             }
             Err(e) => {
                 tracing::warn!("no se pudo crear la red propia: {e}");
@@ -318,6 +348,7 @@ mod tests {
     #[derive(Default)]
     struct Fake {
         online: bool,
+        off: bool,
         calls: Vec<String>,
     }
 
@@ -329,7 +360,11 @@ mod tests {
             let mut fake = fake.lock().unwrap();
             fake.calls.push(line.clone());
             Ok(if line.contains("DEVICE,TYPE") {
-                let state = if fake.online { "connected:Casa" } else { "disconnected:" };
+                let state = match (fake.off, fake.online) {
+                    (true, _) => "unavailable:",
+                    (_, true) => "connected:Casa",
+                    _ => "disconnected:",
+                };
                 format!("wlan0:wifi:{state}\nlo:loopback:unmanaged:\n")
             } else if line.contains("IN-USE") {
                 " :40:WPA2:Casa\n*:80:WPA2:Casa\n :60::Caf\\: libre\n :30:WPA2 802.1X:Oficina\n".into()
@@ -338,6 +373,9 @@ mod tests {
                     return Err(io::Error::other("Secrets were required"));
                 }
                 fake.online = true;
+                String::new()
+            } else if line == "radio wifi on" {
+                fake.off = false;
                 String::new()
             } else if line.contains("IP4.ADDRESS") {
                 "10.42.0.1/24\n".into()
@@ -389,6 +427,24 @@ mod tests {
         net.tick(true, true);
         assert!(net.hotspot().is_none());
         assert_eq!(net.message().unwrap(), "Conectado a Casa");
+    }
+
+    #[test]
+    fn turns_the_wifi_back_on() {
+        let fake: Arc<Mutex<Fake>> = Default::default();
+        fake.lock().unwrap().off = true;
+        let net = network(&fake);
+        assert!(net.available());
+        net.tick(true, false);
+        assert!(!called(&fake, "radio wifi on"), "espera por si solo se está reiniciando");
+        age(&net, RADIO);
+        net.tick(true, false);
+        assert!(called(&fake, "radio wifi on"));
+        net.tick(true, false);
+        assert!(net.hotspot().is_none(), "da tiempo a la red de siempre");
+        age(&net, GRACE);
+        net.tick(true, false);
+        assert!(net.hotspot().is_some());
     }
 
     #[test]

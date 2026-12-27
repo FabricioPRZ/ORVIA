@@ -24,6 +24,8 @@ pub enum Input {
     Right,
     Select,
     Back,
+    /// Abre la ventana que se acaba de bloquear.
+    Allow,
     /// Volver al inicio de ORVIA; no llega a la página.
     Home,
     Play,
@@ -82,7 +84,13 @@ pub struct Session {
     running: Running,
     orders: Option<mpsc::UnboundedSender<Order>>,
     playing: Arc<Mutex<Option<Playing>>>,
+    blocked: Blocked,
 }
+
+/// Última ventana bloqueada y cuándo.
+type Blocked = Arc<Mutex<Option<(String, Instant)>>>;
+/// Tiempo para abrirla de todos modos desde el teléfono.
+const ALLOW: Duration = Duration::from_secs(20);
 
 /// Brave si está instalado; si no, otro compatible, con los que admiten DRM delante.
 pub fn detect() -> Option<Browser> {
@@ -180,24 +188,69 @@ fn candidates() -> Vec<Browser> {
 
 /// Brave trae desactivado Widevine, que piden Netflix y Spotify. Se activa en el perfil
 /// de ORVIA, no en el personal; el propio navegador lo descarga la primera vez.
-fn enable_widevine(profile: &Path) -> io::Result<()> {
+fn prepare_brave(profile: &Path) -> io::Result<()> {
     let file = profile.join("Local State");
     let mut state: Value =
         fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
-    if state["brave"]["widevine_opted_in"] != true {
-        if !state["brave"].is_object() {
-            state["brave"] = json!({});
-        }
-        state["brave"]["widevine_opted_in"] = true.into();
+    let before = state.clone();
+    if !state["brave"].is_object() {
+        state["brave"] = json!({});
+    }
+    state["brave"]["widevine_opted_in"] = true.into();
+    // Su aviso de estadísticas ocupa una franja de la TV: se dan por rechazadas
+    state["brave"]["p3a"] = json!({ "enabled": false, "notice_acknowledged": true });
+    if state != before {
         fs::write(file, state.to_string())?;
     }
     Ok(())
 }
 
+/// Brave vuelve a abrir las pestañas de la última vez, incluidas las de otras apps: se
+/// acumulaban detrás y podían quedarse con el puntero. Los inicios de sesión no se tocan.
+fn forget_tabs(profile: &Path) -> io::Result<()> {
+    let default = profile.join("Default");
+    let sessions = default.join("Sessions");
+    if sessions.is_dir() {
+        fs::remove_dir_all(sessions)?;
+    }
+    let file = default.join("Preferences");
+    let Ok(bytes) = fs::read(&file) else { return Ok(()) };
+    let Ok(mut prefs) = serde_json::from_slice::<Value>(&bytes) else { return Ok(()) };
+    if prefs["profile"]["exit_type"].as_str().is_some_and(|exit| exit != "Normal") {
+        prefs["profile"]["exit_type"] = "Normal".into();
+        fs::write(file, prefs.to_string())?;
+    }
+    Ok(())
+}
+
+/// Copia la extensión al perfil si cambió. El manifiesto va al final: marca la copia completa.
+fn install_adblock(source: &Path, profile: &Path) -> io::Result<PathBuf> {
+    let dir = profile.join("orvia-adblock");
+    let manifest = fs::read(source.join("manifest.json"))?;
+    if fs::read(dir.join("manifest.json")).is_ok_and(|old| old == manifest) {
+        return Ok(dir);
+    }
+    if dir.exists() {
+        fs::remove_dir_all(&dir)?;
+    }
+    fs::create_dir_all(&dir)?;
+    for file in fs::read_dir(source)? {
+        let file = file?;
+        if file.file_name() != "manifest.json" && file.file_type()?.is_file() {
+            fs::copy(file.path(), dir.join(file.file_name()))?;
+        }
+    }
+    fs::write(dir.join("manifest.json"), manifest)?;
+    Ok(dir)
+}
+
 impl Session {
     /// Debe llamarse dentro de un runtime de Tokio. La música usa un perfil aparte para
     /// poder seguir sonando mientras se abre otra página.
-    pub fn open(browser: &Browser, data_dir: &Path, url: &str, music: bool) -> io::Result<Self> {
+    /// `adblock`: carpeta de la extensión que bloquea anuncios.
+    pub fn open(
+        browser: &Browser, data_dir: &Path, adblock: Option<&Path>, url: &str, music: bool,
+    ) -> io::Result<Self> {
         // Perfil propio: conserva las sesiones iniciadas y no toca el navegador personal
         let folder = format!(
             "{}{}",
@@ -210,20 +263,33 @@ impl Session {
         #[cfg(target_os = "linux")]
         close_leftover(&profile);
         if browser.name == "Brave" {
-            enable_widevine(&profile)?;
+            prepare_brave(&profile)?;
         }
         let mut cmd = command(&browser.launch[0]);
         cmd.args(&browser.launch[1..]);
         let port_file = profile.join("DevToolsActivePort");
         if browser.chromium {
             let _ = fs::remove_file(&port_file);
+            if let Err(e) = forget_tabs(&profile) {
+                tracing::warn!("pestañas anteriores: {e}");
+            }
             cmd.arg(format!("--user-data-dir={}", profile.display())).args([
                 "--remote-debugging-port=0", // solo escucha en este equipo
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--hide-crash-restore-bubble",
                 "--kiosk",
+                // Avisos del navegador que el teléfono no puede responder
+                "--deny-permission-prompts",
+                "--disable-features=DisableLoadExtensionCommandLineSwitch",
             ]);
+            if let Some(source) = adblock {
+                // Dentro del perfil, donde también la ve un navegador aislado
+                match install_adblock(source, &profile) {
+                    Ok(dir) => { cmd.arg(format!("--load-extension={}", dir.display())); }
+                    Err(e) => tracing::warn!("bloqueador de anuncios: {e}"),
+                }
+            }
             if music {
                 cmd.args(["--disable-background-timer-throttling", "--disable-renderer-backgrounding"]);
                 // Wayland no deja que una app recupere su ventana minimizada; X11 sí
@@ -238,16 +304,27 @@ impl Session {
         let running = Running::spawn(cmd, flatpak)?;
         let playing = Arc::new(Mutex::new(None));
         let shared = playing.clone();
+        let blocked = Blocked::default();
+        let popups = blocked.clone();
         let orders = browser.chromium.then(|| {
-            let (tx, rx) = mpsc::unbounded_channel();
+            let (tx, mut rx) = mpsc::unbounded_channel();
             tokio::spawn(async move {
-                if let Err(e) = drive(port_file, rx, music.then_some(shared)).await {
-                    tracing::warn!("control del navegador: {e}");
+                let music = music.then_some(shared);
+                // Si la conexión se corta con el navegador abierto, se recupera el control
+                loop {
+                    match drive(&port_file, &mut rx, music.as_ref(), &popups).await {
+                        Ok(()) => break,
+                        Err(e) => tracing::warn!("control del navegador: {e}"),
+                    }
+                    tokio::time::sleep(Duration::from_millis(500)).await;
+                    if rx.is_closed() {
+                        break;
+                    }
                 }
             });
             tx
         });
-        Ok(Self { running, orders, playing })
+        Ok(Self { running, orders, playing, blocked })
     }
 
     /// Falso si el navegador no usa DevTools (Firefox): se maneja como un programa.
@@ -275,6 +352,12 @@ impl Session {
 
     pub fn playing(&self) -> Option<Playing> {
         self.playing.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Sitio de la ventana recién bloqueada, por si el usuario sí la quería.
+    pub fn blocked(&self) -> Option<String> {
+        let blocked = self.blocked.lock().unwrap_or_else(|e| e.into_inner());
+        blocked.as_ref().filter(|(_, at)| at.elapsed() < ALLOW).map(|(url, _)| host(url).to_owned())
     }
 
     pub fn is_alive(&mut self) -> bool {
@@ -345,6 +428,11 @@ fn close_leftover(profile: &Path) {
 const ARROW: [(f64, f64); 4] = [(0.0, 0.0), (0.0, 34.0), (9.5, 25.0), (24.0, 24.0)];
 /// Tiempo sin moverse antes de ocultarlo.
 const CURSOR_REST: Duration = Duration::from_secs(4);
+/// Una ventana que sigue vacía tras este tiempo se cierra.
+const EMPTY: Duration = Duration::from_secs(8);
+/// Tiempo sin responder para dar por trabada la página que se está usando.
+const HUNG: Duration = Duration::from_secs(20);
+const BLANK: &str = "data:text/html,";
 
 struct Page {
     size: (f64, f64),
@@ -408,10 +496,15 @@ impl Page {
 }
 
 /// Una pestaña o ventana del navegador.
+#[derive(Default)]
 struct Tab {
     session: String,
+    target: String,
     /// Falso para anuncios que se abren detrás y páginas precargadas.
     visible: bool,
+    url: String,
+    /// La abrió otra página y aún no se sabe si es un anuncio, desde este momento.
+    suspect: Option<Instant>,
 }
 
 /// La que se ve; si hay varias, la última en abrirse.
@@ -419,13 +512,48 @@ fn current(tabs: &[Tab]) -> Option<&str> {
     tabs.iter().rfind(|t| t.visible).or(tabs.last()).map(|t| t.session.as_str())
 }
 
+fn host(url: &str) -> &str {
+    let rest = url.split_once("://").map_or("", |(_, rest)| rest);
+    let host = rest.split(['/', '?', '#']).next().unwrap_or("");
+    host.rsplit('@').next().unwrap_or("").split(':').next().unwrap_or("")
+}
+
+/// Dominio principal: `www.sitio.com.mx` y `cdn.sitio.com.mx` son el mismo sitio.
+fn site(url: &str) -> String {
+    let labels: Vec<&str> = host(url).split('.').collect();
+    let double = labels.len() > 2
+        && labels[labels.len() - 1].len() == 2
+        && ["com", "co", "org", "net", "gob", "edu", "ac", "gov"].contains(&labels[labels.len() - 2]);
+    labels[labels.len().saturating_sub(if double { 3 } else { 2 })..].join(".")
+}
+
+/// Ventanas para iniciar sesión con otra cuenta (Google, Apple, Facebook…).
+fn is_login(url: &str) -> bool {
+    let host = host(url);
+    url.starts_with("https://")
+        && (["accounts.google.com", "appleid.apple.com", "login.live.com", "login.microsoftonline.com"]
+            .contains(&host)
+            || site(url) == "facebook.com")
+}
+
 /// Guarda los botones de la página (siguiente, pausa…) para poder pulsarlos desde fuera.
 const MEDIA: &str = r#"(() => {
   if (window.__orvia || !navigator.mediaSession) return;
   const ms = navigator.mediaSession, handlers = {}, set = ms.setActionHandler.bind(ms);
   ms.setActionHandler = (name, f) => { handlers[name] = f; return set(name, f); };
-  const element = () => [...document.querySelectorAll("audio,video")].find((e) => e.currentSrc);
-  const playing = () => ms.playbackState === "none" ? !!element() && !element().paused : ms.playbackState === "playing";
+  // Spotify reproduce con un elemento que no está en la página: se anotan al empezar a sonar
+  const found = new Set(), start = HTMLMediaElement.prototype.play;
+  HTMLMediaElement.prototype.play = function (...args) { found.add(this); return start.apply(this, args); };
+  const elements = () => [...new Set([...found, ...document.querySelectorAll("audio,video")])]
+    .filter((e) => (e.currentSrc || e.srcObject) && !e.muted && !e.ended);
+  const playing = () => {
+    const all = elements();
+    return all.length ? all.some((e) => !e.paused) : ms.playbackState === "playing";
+  };
+  const press = (name) => {
+    if (handlers[name]) handlers[name]({ action: name });
+    else elements().at(-1)?.[name]();
+  };
   Object.defineProperty(window, "__orvia", { value: {
     now() {
       const m = ms.metadata;
@@ -434,10 +562,19 @@ const MEDIA: &str = r#"(() => {
       return { title: m.title, artist: m.artist, artwork: art, playing: playing() };
     },
     act(name) {
-      if (name === "toggle") name = playing() ? "pause" : "play";
-      if (name === "pause" && !playing()) return;
-      if (handlers[name]) handlers[name]({ action: name });
-      else if (name === "play" || name === "pause") element()?.[name]();
+      const before = playing();
+      if (name === "toggle") name = before ? "pause" : "play";
+      if (name !== "pause" && name !== "play") return handlers[name]?.({ action: name });
+      if ((name === "play") === before) return;
+      press(name);
+      // Si la página no hizo caso, se actúa sobre su botón o sobre el propio audio
+      setTimeout(() => {
+        if (playing() !== before) return;
+        const button = document.querySelector('[data-testid="control-button-playpause"]');
+        if (button) button.click();
+        else if (name === "pause") elements().forEach((e) => e.pause());
+        else elements().at(-1)?.play();
+      }, 600);
     },
   } });
 })()"#;
@@ -461,27 +598,50 @@ where
         self.out.send(Message::text(call.to_string())).await?;
         Ok(self.id)
     }
+
+    /// Mueve el puntero lo acumulado. Devuelve la llamada que avisa de que ya se dibujó.
+    async fn moves(
+        &mut self, tab: Option<&str>, page: &mut Page, pending: &mut (f64, f64),
+    ) -> Result<Option<u64>, Error> {
+        let (dx, dy) = std::mem::take(pending);
+        if (dx, dy) == (0.0, 0.0) {
+            return Ok(None);
+        }
+        let mut last = None;
+        for (method, params) in page.calls(Input::Move(dx, dy)) {
+            last = Some(self.call(tab, method, params).await?);
+        }
+        Ok(last)
+    }
 }
 
 /// `music`: dónde dejar lo que suena; solo se vigila en las apps de música.
 async fn drive(
-    port_file: PathBuf,
-    mut rx: mpsc::UnboundedReceiver<Order>,
-    music: Option<Arc<Mutex<Option<Playing>>>>,
+    port_file: &Path,
+    rx: &mut mpsc::UnboundedReceiver<Order>,
+    music: Option<&Arc<Mutex<Option<Playing>>>>,
+    blocked: &Blocked,
 ) -> Result<(), Error> {
-    let url = endpoint(&port_file).await?;
+    let url = endpoint(port_file).await?;
     let (socket, _) = timeout(Duration::from_secs(10), connect_async(url)).await??;
     let (out, mut incoming) = socket.split();
     let mut link = Link { out, id: 0 };
     let attach = json!({ "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true });
     link.call(None, "Target.setAutoAttach", attach).await?;
+    // Las descargas abrirían ventanas que el teléfono no puede manejar
+    link.call(None, "Browser.setDownloadBehavior", json!({ "behavior": "deny" })).await?;
 
     let mut tabs: Vec<Tab> = Vec::new();
-    // Preguntas de visibilidad sin responder: id de la llamada y pestaña
-    let mut asked: Vec<(u64, String)> = Vec::new();
-    // Aviso de la página (confirmar, escribir…) que bloquea todo hasta responderlo
+    // Preguntas de visibilidad sin responder: id de la llamada, pestaña y momento
+    let mut asked: Vec<(u64, String, Instant)> = Vec::new();
+    // Aviso de la página (confirmar, escribir…) que la bloquea hasta responderlo
     let mut dialog: Option<String> = None;
     let mut moved: Option<Instant> = None;
+    let mut used = Instant::now();
+    // Página trabada que se está recuperando: pestaña y dirección
+    let mut revive: Option<(String, String)> = None;
+    // Un movimiento a la vez: los que llegan mientras tanto se suman, sin formar cola
+    let (mut moving, mut pending) = (None, (0.0, 0.0));
     let mut page = Page { size: (1280.0, 720.0), at: (640.0, 360.0) };
     let mut window = None;
     let (mut ask_window, mut ask_media, mut ask_size) = (0, 0, 0);
@@ -491,32 +651,51 @@ async fn drive(
             // Lo enviado antes de que haya página espera en la cola
             order = rx.recv(), if !tabs.is_empty() => {
                 let Some(order) = order else { return Ok(()) };
-                let Some(tab) = current(&tabs) else { continue };
+                let Some(tab) = current(&tabs).map(str::to_owned) else { continue };
+                let tab = Some(tab.as_str());
                 match order {
                     Order::Quit => { link.call(None, "Browser.close", json!({})).await?; }
                     Order::Input(input) => {
-                        if let Some(owner) = &dialog {
+                        used = Instant::now();
+                        if dialog.as_deref() == tab {
                             let accept = match input {
                                 Input::Select | Input::Click => true,
                                 Input::Back => false,
                                 _ => continue,
                             };
                             let params = json!({ "accept": accept });
-                            link.call(Some(owner), "Page.handleJavaScriptDialog", params).await?;
+                            link.call(tab, "Page.handleJavaScriptDialog", params).await?;
                             continue;
                         }
-                        if matches!(input, Input::Move(..)) {
-                            moved = Some(Instant::now());
-                        }
-                        // En una ventana recién abierta no hay a dónde volver: se cierra
-                        if matches!(input, Input::Back) && tabs.len() > 1 {
-                            let params = json!({ "expression": "document.fullscreenElement ? \
-                                document.exitFullscreen() : history.length > 1 ? history.back() : close()" });
-                            link.call(Some(tab), "Runtime.evaluate", params).await?;
+                        if let Input::Move(dx, dy) = input {
+                            moved = Some(used);
+                            pending = (pending.0 + dx, pending.1 + dy);
+                            if moving.is_none() {
+                                moving = link.moves(tab, &mut page, &mut pending).await?;
+                            }
                             continue;
+                        }
+                        // Un clic va donde quedó el puntero
+                        link.moves(tab, &mut page, &mut pending).await?;
+                        match input {
+                            Input::Allow => {
+                                let url = blocked.lock().unwrap_or_else(|e| e.into_inner()).take();
+                                if let Some((url, _)) = url {
+                                    link.call(tab, "Page.navigate", json!({ "url": url })).await?;
+                                }
+                                continue;
+                            }
+                            // En una ventana recién abierta no hay a dónde volver: se cierra
+                            Input::Back if tabs.len() > 1 => {
+                                let params = json!({ "expression": "document.fullscreenElement ? \
+                                    document.exitFullscreen() : history.length > 1 ? history.back() : close()" });
+                                link.call(tab, "Runtime.evaluate", params).await?;
+                                continue;
+                            }
+                            _ => {}
                         }
                         for (method, params) in page.calls(input) {
-                            link.call(Some(tab), method, params).await?;
+                            link.call(tab, method, params).await?;
                         }
                     }
                     Order::Media(action) => {
@@ -528,35 +707,57 @@ async fn drive(
                         };
                         let expression = format!("window.__orvia?.act('{name}')");
                         let params = json!({ "expression": expression, "userGesture": true });
-                        link.call(Some(tab), "Runtime.evaluate", params).await?;
+                        link.call(tab, "Runtime.evaluate", params).await?;
                     }
                     Order::Hide(hidden) => if let Some(id) = &window {
                         // DevTools exige pasar por «normal» entre los demás estados
                         for state in ["normal", if hidden { "minimized" } else { "fullscreen" }] {
                             let params = json!({ "windowId": id, "bounds": { "windowState": state } });
-                            link.call(Some(tab), "Browser.setWindowBounds", params).await?;
+                            link.call(tab, "Browser.setWindowBounds", params).await?;
                         }
                         if !hidden {
-                            link.call(Some(tab), "Page.bringToFront", json!({})).await?;
+                            link.call(tab, "Page.bringToFront", json!({})).await?;
                         }
                     }
                 }
             }
             _ = clock.tick(), if !tabs.is_empty() => {
-                asked.retain(|(_, s)| tabs.iter().any(|t| t.session == *s));
+                asked.retain(|(_, s, _)| tabs.iter().any(|t| t.session == *s));
+                let front = current(&tabs).map(str::to_owned);
                 for tab in &tabs {
-                    // Una pestaña atascada no acumula preguntas
-                    if !asked.iter().any(|(_, s)| *s == tab.session) {
+                    // Una ventana vacía que no llega a cargar nada
+                    if tab.suspect.is_some_and(|at| at.elapsed() > EMPTY) && host(&tab.url).is_empty() {
+                        link.call(None, "Target.closeTarget", json!({ "targetId": tab.target })).await?;
+                    }
+                    let Some((_, _, since)) = asked.iter_mut().find(|(_, s, _)| *s == tab.session) else {
                         let params = json!({ "expression": "document.visibilityState", "returnByValue": true });
                         let id = link.call(Some(&tab.session), "Runtime.evaluate", params).await?;
-                        asked.push((id, tab.session.clone()));
+                        asked.push((id, tab.session.clone(), Instant::now()));
+                        continue;
+                    };
+                    // La página que se está usando dejó de responder. Recargarla no basta: hay que
+                    // sacarla de su proceso, y por eso pasa antes por una página vacía
+                    if front.as_deref() == Some(&tab.session)
+                        && dialog.is_none()
+                        && since.elapsed() > HUNG
+                        && used.elapsed() < HUNG / 2
+                    {
+                        tracing::warn!("página trabada: se recarga");
+                        *since = Instant::now();
+                        link.call(Some(&tab.session), "Page.navigate", json!({ "url": BLANK })).await?;
+                        revive = Some((tab.session.clone(), tab.url.clone()));
                     }
                 }
-                let tab = current(&tabs);
-                ask_size = link.call(tab, "Page.getLayoutMetrics", json!({})).await?;
+                // El aviso de una ventana que ya no se ve no debe quedarse con el control
+                if let Some(owner) = dialog.take_if(|owner| front.as_ref() != Some(owner)) {
+                    link.call(Some(&owner), "Page.handleJavaScriptDialog", json!({ "accept": false })).await?;
+                }
+                // Una respuesta perdida no detiene el puntero
+                moving = link.moves(front.as_deref(), &mut page, &mut pending).await?;
+                ask_size = link.call(front.as_deref(), "Page.getLayoutMetrics", json!({})).await?;
                 if music.is_some() {
                     let params = json!({ "expression": "window.__orvia?.now()", "returnByValue": true });
-                    ask_media = link.call(tab, "Runtime.evaluate", params).await?;
+                    ask_media = link.call(front.as_deref(), "Runtime.evaluate", params).await?;
                 }
                 if moved.is_some_and(|at| at.elapsed() > CURSOR_REST) {
                     moved = None;
@@ -568,68 +769,113 @@ async fn drive(
             message = incoming.next() => {
                 let text = match message {
                     Some(Ok(Message::Text(text))) => text,
-                    Some(Ok(Message::Close(_))) | None => return Ok(()),
+                    Some(Ok(Message::Close(_))) | None => return Err("se cerró la conexión".into()),
                     Some(Ok(_)) => continue,
                     Some(Err(e)) => return Err(e.into()),
                 };
                 let event: Value = serde_json::from_str(&text)?;
-                let session = event["params"]["sessionId"].as_str();
-                match (event["method"].as_str(), session) {
-                    (Some("Target.attachedToTarget"), Some(s))
-                        if event["params"]["targetInfo"]["type"] == "page" =>
-                    {
-                        tabs.push(Tab { session: s.into(), visible: false });
-                        // Las ventanas que abre la página se quedan en blanco hasta darles paso
+                let params = &event["params"];
+                // Los eventos de una página traen su sesión fuera de `params`
+                let from = event["sessionId"].as_str();
+                match event["method"].as_str() {
+                    Some("Target.attachedToTarget") => {
+                        let info = &params["targetInfo"];
+                        let Some(s) = params["sessionId"].as_str() else { continue };
+                        if info["type"] == "page" {
+                            let text = |key: &str| info[key].as_str().unwrap_or("").to_owned();
+                            tabs.push(Tab {
+                                session: s.into(),
+                                target: text("targetId"),
+                                visible: false,
+                                url: text("url"),
+                                suspect: (!tabs.is_empty()).then(Instant::now),
+                            });
+                            for domain in ["Page.enable", "DOM.enable", "Overlay.enable", "Inspector.enable"] {
+                                link.call(Some(s), domain, json!({})).await?;
+                            }
+                            // El selector de archivos es una ventana del sistema que lo bloquea todo
+                            let on = json!({ "enabled": true });
+                            link.call(Some(s), "Page.setInterceptFileChooserDialog", on).await?;
+                            if music.is_some() {
+                                let script = json!({ "source": MEDIA });
+                                link.call(Some(s), "Page.addScriptToEvaluateOnNewDocument", script).await?;
+                                // La página ya empezó sin el script: se recarga una vez
+                                let reload = json!({ "expression": "window.__orvia || location.reload()" });
+                                link.call(Some(s), "Runtime.evaluate", reload).await?;
+                                ask_window = link.call(Some(s), "Browser.getWindowForTarget", json!({})).await?;
+                            }
+                        }
+                        // Lo que abre una página se queda congelado hasta darle paso
                         link.call(Some(s), "Runtime.runIfWaitingForDebugger", json!({})).await?;
-                        for domain in ["Page.enable", "DOM.enable", "Overlay.enable"] {
-                            link.call(Some(s), domain, json!({})).await?;
-                        }
-                        if music.is_some() {
-                            let script = json!({ "source": MEDIA });
-                            link.call(Some(s), "Page.addScriptToEvaluateOnNewDocument", script).await?;
-                            // La página ya empezó sin el script: se recarga una vez
-                            let reload = json!({ "expression": "window.__orvia || location.reload()" });
-                            link.call(Some(s), "Runtime.evaluate", reload).await?;
-                            ask_window = link.call(Some(s), "Browser.getWindowForTarget", json!({})).await?;
-                        }
                     }
-                    (Some("Target.detachedFromTarget"), Some(s)) => {
+                    Some("Target.detachedFromTarget") => if let Some(s) = params["sessionId"].as_str() {
                         tabs.retain(|t| t.session != s);
                         dialog = dialog.filter(|d| d != s);
-                    }
-                    (Some("Page.javascriptDialogOpening"), _) => if let Some(s) = event["sessionId"].as_str() {
-                        if ["alert", "beforeunload"].iter().any(|t| event["params"]["type"] == *t) {
-                            let params = json!({ "accept": true });
-                            link.call(Some(s), "Page.handleJavaScriptDialog", params).await?;
-                        } else {
-                            dialog = Some(s.into());
-                        }
                     },
-                    (Some("Page.javascriptDialogClosed"), _) => dialog = None,
+                    Some("Page.frameNavigated") if params["frame"]["parentId"].is_null() => {
+                        let frame = &params["frame"];
+                        let url = frame["unreachableUrl"].as_str().or(frame["url"].as_str()).unwrap_or("");
+                        let Some(i) = tabs.iter().position(|t| Some(t.session.as_str()) == from) else { continue };
+                        if url == BLANK && let Some((s, url)) = revive.take() {
+                            asked.retain(|(_, asked, _)| *asked != s);
+                            link.call(Some(&s), "Page.navigate", json!({ "url": url })).await?;
+                            continue;
+                        }
+                        tabs[i].url = url.into();
+                        if tabs[i].suspect.is_none() || url == "about:blank" {
+                            continue;
+                        }
+                        if is_login(url) {
+                            tabs[i].suspect = None;
+                        } else if !tabs.iter().enumerate().any(|(n, t)| n != i && site(&t.url) == site(url)) {
+                            // Otro sitio que se abre solo es casi siempre un anuncio
+                            let close = json!({ "targetId": tabs[i].target });
+                            link.call(None, "Target.closeTarget", close).await?;
+                            if !host(url).is_empty() {
+                                *blocked.lock().unwrap_or_else(|e| e.into_inner()) =
+                                    Some((url.into(), Instant::now()));
+                            }
+                        }
+                    }
+                    // Falta de memoria o fallo de la página: vuelve sola
+                    Some("Inspector.targetCrashed") => {
+                        tracing::warn!("la página se cerró por un fallo: se recarga");
+                        link.call(from, "Page.reload", json!({})).await?;
+                    }
+                    Some("Page.javascriptDialogOpening") => {
+                        let notice = ["alert", "beforeunload"].iter().any(|t| params["type"] == *t);
+                        if notice || from != current(&tabs) {
+                            let params = json!({ "accept": notice });
+                            link.call(from, "Page.handleJavaScriptDialog", params).await?;
+                        } else {
+                            dialog = from.map(str::to_owned);
+                        }
+                    }
+                    Some("Page.javascriptDialogClosed") => {
+                        dialog = dialog.filter(|d| Some(d.as_str()) != from);
+                    }
                     _ => {}
                 }
-                let id = event["id"].as_u64();
-                if id == Some(ask_window) {
-                    window = event["result"].get("windowId").cloned();
-                    continue;
-                }
+                let Some(id) = event["id"].as_u64() else { continue };
                 let value = &event["result"]["result"]["value"];
-                if id == Some(ask_media) {
-                    if let Some(music) = &music {
+                if Some(id) == moving {
+                    let tab = current(&tabs).map(str::to_owned);
+                    moving = link.moves(tab.as_deref(), &mut page, &mut pending).await?;
+                } else if id == ask_window {
+                    window = event["result"].get("windowId").cloned();
+                } else if id == ask_media {
+                    if let Some(music) = music {
                         *music.lock().unwrap_or_else(|e| e.into_inner()) =
                             serde_json::from_value(value.clone()).ok();
                     }
-                    continue;
-                }
-                if id == Some(ask_size) {
+                } else if id == ask_size {
                     let view = &event["result"]["cssVisualViewport"];
-                    if let (Some(w), Some(h)) = (view["clientWidth"].as_f64(), view["clientHeight"].as_f64()) {
-                        if w >= 1.0 && h >= 1.0 {
+                    if let (Some(w), Some(h)) = (view["clientWidth"].as_f64(), view["clientHeight"].as_f64())
+                        && w >= 1.0 && h >= 1.0 {
                             page.size = (w, h);
                         }
-                    }
-                } else if let Some(i) = asked.iter().position(|(ask, _)| id == Some(*ask)) {
-                    let (_, session) = asked.swap_remove(i);
+                } else if let Some(i) = asked.iter().position(|(ask, ..)| id == *ask) {
+                    let (_, session, _) = asked.swap_remove(i);
                     if let Some(tab) = tabs.iter_mut().find(|t| t.session == session) {
                         tab.visible = value == "visible";
                     }
@@ -675,7 +921,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("orvia-browser-{}", std::process::id()));
         let args = ["--headless=new", "--no-sandbox", "--window-size=1280,720"];
         let launch = std::iter::once(bin).chain(args.map(String::from)).collect();
-        let mut session = Session::open(&found("Chromium", launch, None), &dir, &url, true).unwrap();
+        let mut session = Session::open(&found("Chromium", launch, None), &dir, None, &url, true).unwrap();
         let mut wait = async |text: &str| {
             timeout(Duration::from_secs(20), async {
                 while !seen.recv().await.unwrap().contains(text) {}
@@ -743,24 +989,50 @@ mod tests {
     }
 
     #[test]
+    fn forgets_old_tabs_only() {
+        let dir = std::env::temp_dir().join(format!("orvia-tabs-{}", std::process::id()));
+        let default = dir.join("Default");
+        forget_tabs(&dir).unwrap(); // perfil nuevo
+        fs::create_dir_all(default.join("Sessions")).unwrap();
+        fs::write(default.join("Cookies"), "x").unwrap();
+        fs::write(default.join("Preferences"), r#"{"a":1,"profile":{"exit_type":"Crashed"}}"#).unwrap();
+        forget_tabs(&dir).unwrap();
+        assert!(default.join("Cookies").exists() && !default.join("Sessions").exists());
+        let prefs: Value = serde_json::from_slice(&fs::read(default.join("Preferences")).unwrap()).unwrap();
+        assert_eq!(prefs, json!({ "a": 1, "profile": { "exit_type": "Normal" } }));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn widevine_keeps_other_settings() {
         let dir = std::env::temp_dir().join(format!("orvia-widevine-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("Local State"), r#"{"brave":{"x":1},"y":2}"#).unwrap();
-        enable_widevine(&dir).unwrap();
+        prepare_brave(&dir).unwrap();
         let state: Value = serde_json::from_slice(&fs::read(dir.join("Local State")).unwrap()).unwrap();
-        assert_eq!(state, json!({ "brave": { "x": 1, "widevine_opted_in": true }, "y": 2 }));
+        assert_eq!(state, json!({ "y": 2, "brave": { "x": 1, "widevine_opted_in": true,
+            "p3a": { "enabled": false, "notice_acknowledged": true } } }));
         fs::remove_dir_all(dir).unwrap();
     }
 
     #[test]
     fn follows_the_visible_tab() {
-        let tab = |session: &str, visible| Tab { session: session.into(), visible };
+        let tab = |session: &str, visible| Tab { session: session.into(), visible, ..Tab::default() };
         assert_eq!(current(&[]), None);
         assert_eq!(current(&[tab("a", false)]), Some("a"));
         // Un anuncio abierto detrás no se queda con el puntero
         assert_eq!(current(&[tab("a", true), tab("anuncio", false)]), Some("a"));
         assert_eq!(current(&[tab("a", false), tab("nueva", true)]), Some("nueva"));
+    }
+
+    #[test]
+    fn tells_ads_from_the_same_site() {
+        assert_eq!(site("https://www.cine.com.mx/a?b"), site("https://cdn.cine.com.mx:8443"));
+        assert_ne!(site("https://uno.com.mx"), site("https://dos.com.mx"));
+        assert_ne!(site("https://cine.tv"), site("https://cine.tv.anuncio.com"));
+        assert_eq!(host("https://cine.tv@anuncio.com/x"), "anuncio.com");
+        assert!(is_login("https://accounts.google.com/o/oauth2"));
+        assert!(!is_login("https://accounts.google.com.anuncio.com/"));
     }
 
     #[test]

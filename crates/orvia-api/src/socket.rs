@@ -43,6 +43,12 @@ async fn session(mut socket: WebSocket, mut ctx: Context) {
                 }
             }
             message = socket.recv() => match message {
+                // El teléfono comprueba así que la conexión sigue viva
+                Some(Ok(Message::Text(text))) if text.as_str() == "ping" => {
+                    if socket.send(Message::text("pong")).await.is_err() {
+                        break;
+                    }
+                }
                 Some(Ok(Message::Text(text))) => {
                     if let Ok(input) = serde_json::from_str::<Input>(text.as_str()) {
                         ctx.tv.input(input);

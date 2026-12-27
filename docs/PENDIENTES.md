@@ -5,7 +5,7 @@
 - [ ] `orvia-tv` con GDM: en una máquina virtual con Debian 13 la pantalla quedó en negro.
 - [ ] La [guía de equipos](EQUIPO.md), con más componentes, cables y televisores.
 - [ ] Buscadores de los servicios y páginas ancladas reales, con internet.
-- [ ] Netflix y Spotify en Brave, con cuenta, e iniciar sesión en Google con el modo nuevo.
+- [ ] Netflix, Spotify y YouTube en Brave normal, con cuenta.
 - [ ] Uso en Windows, incluida la instalación de Brave con `winget`.
 - [ ] Uso en macOS.
 - [ ] Medir de nuevo memoria, CPU y arranque; las cifras actuales son de la v0.1.0.
@@ -21,6 +21,6 @@
 
 ## Decisiones
 - El control no pide aprobación ni PIN: cualquiera en la red local puede usarlo.
-- Las apps web se abren en Brave.
+- Las apps web se abren en Brave normal, sin DevTools ni otro bloqueador: así funcionan las sesiones y los videos.
 - Se puede anclar cualquier página web, sin restricciones; el catálogo solo incluye servicios legales.
 - La interfaz no usa morados.

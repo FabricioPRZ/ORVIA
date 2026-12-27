@@ -4,6 +4,11 @@ pub mod native;
 pub mod network;
 mod process;
 pub mod programs;
+mod resident;
 pub mod update;
+#[cfg(target_os = "linux")]
+mod player;
+#[cfg(target_os = "linux")]
+mod windows;
 
 pub use process::Running;

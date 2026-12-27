@@ -14,6 +14,11 @@ tracing = "0.1.45"
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
 
+[target.'cfg(target_os = "linux")'.dependencies]
+base64 = "0.22.1"
+dbus = "0.9.12"
+x11rb = { version = "0.13.2", features = ["xtest"] }
+
 [target.'cfg(not(target_os = "linux"))'.dependencies]
 enigo = "0.6.1"
 

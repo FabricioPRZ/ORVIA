@@ -29,9 +29,9 @@ pantalla completa.
 Escribe en **Buscar** y elige dónde: salen los servicios de tu fila que tienen buscador, y YouTube. Si pegas un
 enlace, **Abrir** lo muestra en la TV sin añadirlo a la fila.
 
-### En las páginas que añadiste tú
+### Dentro de una app web
 
-Se abren en Brave tal cual, así que ORVIA no ve qué hay en pantalla y cambian dos cosas:
+Se abre en Brave tal cual, así que ORVIA no ve qué hay en pantalla:
 
 - **Atrás** vuelve a la página anterior. Para salir de un video está **Salir de pantalla completa**.
 - Si se abre otra pestaña, **Cerrar pestaña** vuelve a la tuya. Al cerrar la última, vuelves al inicio.
@@ -54,17 +54,12 @@ Archive. La oferta cambia según el país y algunos llevan anuncios.
 
 ### Iniciar sesión
 
-En Netflix, Disney+ y la mayoría basta con abrir la app y entrar. Google no permite iniciar sesión en un
-navegador controlado por otro programa («Es posible que este navegador no sea seguro»). Para YouTube y todo
-lo que use tu cuenta de Google:
+Abre la app y entra con tu cuenta, usando el panel táctil y el teclado del teléfono. También sirven un ratón y
+un teclado conectados al equipo. La sesión se conserva, también en YouTube y lo que use tu cuenta de Google.
 
-1. Abre la app y, en el teléfono, pulsa **Iniciar sesión**. La página se abre de nuevo sin ese control.
-2. Entra con tu cuenta, usando el panel táctil y el teclado del teléfono. También sirven un ratón y un teclado
-   conectados al equipo.
-3. Pulsa **Listo, ya entré**. ORVIA recupera el control y la sesión se conserva.
-
-En este modo no hay bloqueador propio. Las páginas que añadiste tú no lo necesitan. El modo requiere el mismo permiso que
-[manejar programas](INSTALAR.md#requisitos).
+Si en el teléfono aparece el botón **Iniciar sesión**, falta el permiso para
+[manejar programas](INSTALAR.md#requisitos) o el escritorio usa Wayland. Google no admite entrar así: pulsa ese
+botón, entra y pulsa **Listo, ya entré**.
 
 ORVIA usa su propio perfil de Brave, separado del tuyo, así que hay que iniciar sesión una vez. Las
 apps de música usan otro perfil para seguir sonando mientras abres otra cosa.
@@ -74,17 +69,12 @@ cierra la app desde el teléfono y vuelve a abrirla.
 
 ### Anuncios
 
-Brave bloquea la mayoría, y ORVIA añade las listas de AdGuard general y de español y portugués. Si
-una página abre sola una ventana de otro sitio, ORVIA la cierra y el teléfono ofrece **Abrir** durante
-20 segundos, por si la querías. Las ventanas para iniciar sesión con Google, Apple, Microsoft o
-Facebook sí se permiten.
-
-Las páginas que añades a mano y los enlaces se abren en Brave normal, solo con el bloqueo que trae Brave: muchas
-no reproducen si notan otro bloqueador. Si falta el permiso para [manejar programas](INSTALAR.md#requisitos), se
-abren como las demás.
+Brave bloquea la mayoría. ORVIA no añade nada más, porque muchas páginas no reproducen si notan otro
+bloqueador. Solo cuando falta el permiso para [manejar programas](INSTALAR.md#requisitos) usa además su propio
+bloqueador, que cierra las ventanas que se abren solas.
 
 Si algo no se reproduce, apaga **Bloquear anuncios** en los ajustes de la TV o en la pestaña Apps del
-teléfono, y vuelve a abrir la app. Se apaga todo: lo de ORVIA, lo de Brave y el cierre de ventanas.
+teléfono, y vuelve a abrir la app. Se apaga todo el bloqueo.
 
 No se pueden quitar todos: algunas páginas los meten dentro del propio video, y el plan gratuito de
 Spotify tiene anuncios de audio.
@@ -138,7 +128,7 @@ primera, si la abres nada más encender, tarda más. En equipos modestos, baja l
 |---|---|
 | El teléfono no abre la dirección | Comprueba que ambos estén en la misma red, no en la de invitados, y [abre el puerto 8787](INSTALAR.md#requisitos) |
 | «Sin conexión» en la TV | Conéctala a una red local. ORVIA solo usa direcciones privadas |
-| Una página no responde | Espera: ORVIA la recarga a los 20 segundos si la estás usando. Si no, pulsa Inicio y ábrela otra vez |
+| Una página no responde | Pulsa **Cerrar** en el teléfono y ábrela otra vez |
 | Netflix o Spotify no reproducen | Ciérrala y ábrela de nuevo. Revisa en los ajustes de la TV qué navegador usa |
 | No hay imagen o sonido en la TV | Mira [cables y sonido](EQUIPO.md#si-algo-falla) |
 | Un programa no se maneja desde el teléfono | Revisa los permisos en [Requisitos](INSTALAR.md#requisitos) |

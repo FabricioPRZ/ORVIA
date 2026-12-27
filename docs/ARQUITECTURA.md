@@ -10,7 +10,7 @@ flowchart LR
   D --> UI[Pantalla en React]
   D --> S[orvia-system]
   D --> DB[(orvia-database: SQLite)]
-  S -- DevTools --> B[Brave]
+  S -- ventanas X11, MPRIS y uinput --> B[Brave]
   S -- uinput o enigo --> P[Programas]
   S -- nmcli --> W[Wi-Fi]
 ```
@@ -30,32 +30,34 @@ flowchart LR
 ## Cómo funciona
 
 **Apps web.** El motor web de Tauri en Linux no reproduce contenido protegido, así que se abren en un
-navegador a pantalla completa con perfil propio. ORVIA lo maneja con el protocolo DevTools, que solo
-escucha en el propio equipo. El cursor lo dibuja el navegador, no la página, para que se vea sobre
-cualquier video. Si una página se cae o se traba, se recupera sola.
+navegador a pantalla completa con perfil propio. `Session::open_plain` lo abre tal cual, sin DevTools ni
+extensiones: Google rechaza los navegadores controlados y muchas páginas no reproducen si lo notan. El teléfono
+lo maneja con ratón y teclado virtuales.
 
-**Puntero.** El ratón se envía en la unidad de la página y la flecha se dibuja con `Overlay.highlightQuad`,
-que ignora el zoom y aplica dos veces la escala de la pantalla. `Page::cursor` lo compensa.
+**Brave residente.** En X11, `resident.rs` deja Brave abierto sin ventanas (`--keep-alive-for-test`) y le pasa cada
+página con `--new-window`. `windows.rs` encuentra sus ventanas por el perfil, que va en `WM_CLASS`, y las cierra,
+minimiza o pone a pantalla completa. En Wayland, cada app abre y cierra su propio navegador.
 
-**Inicio de sesión.** Google rechaza los navegadores con DevTools abierto. `Session::open_plain` abre el
-mismo perfil sin él y se maneja con ratón y teclado virtuales; al terminar se vuelve a abrir como siempre. Al cerrar,
-`SIGTERM` va solo al proceso principal: si lo reciben también sus hijos, se pierden las cookies recientes.
+**Modo de reserva.** Sin permiso para el ratón virtual, o con la música en Wayland, Windows y macOS, se usa
+`Session::open`, que maneja la página con DevTools, solo en el propio equipo. Dibuja el cursor con
+`Overlay.highlightQuad` (`Page::cursor` compensa el zoom y la escala), recupera las páginas trabadas y carga la
+extensión de anuncios. Para entrar con Google cambia un momento a `open_plain`.
 
-**Páginas ancladas y enlaces.** Lo que no es del catálogo también usa `open_plain`: sin DevTools ni la extensión, y
-con los escudos de Brave. Como comparte perfil, antes se cierra el navegador aparcado y luego se prepara otro.
+**Cerrar.** `SIGTERM` va solo al proceso principal: si lo reciben también sus hijos, se pierden las cookies recientes.
 
 **Programas.** Reciben ratón y teclado virtuales: `uinput` en Linux y `enigo` en Windows y macOS.
 
-**Música.** Usa otro perfil del navegador, que se minimiza al volver al inicio. Un script lee lo que
-suena con la API Media Session y maneja la pausa.
+**Música.** Usa otro perfil del navegador, que se minimiza al volver al inicio. `player.rs` lee
+lo que suena y maneja la pausa por MPRIS, el reproductor del escritorio.
 
 **Rendimiento.** El cristal no usa `backdrop-filter`: `useAdaptiveGlass` desenfoca la foto una vez y
 cada panel muestra su trozo. En Linux con X11 y más de 1,5 GB libres, al cerrar una app web su navegador
-se queda minimizado y vacío para la siguiente; el primero se prepara 8 segundos después de arrancar. Si
+se queda abierto y sin ventanas para la siguiente; el primero se prepara 8 segundos después de arrancar. Si
 quedan menos de 600 MB libres, se cierra.
 
 **Anuncios.** `scripts/adblock.mjs` convierte las listas de AdGuard en una extensión que se copia al
-perfil. Además, ORVIA cierra las ventanas que abre una página si son de otro sitio.
+perfil. Solo se usa en el modo de reserva, que además cierra las ventanas de otros sitios. En los demás casos
+bloquean los escudos de Brave.
 
 **Red.** Un hilo consulta `nmcli` cada 3 segundos. Si no hay conexión enciende el Wi-Fi y, si hace
 falta, crea la red propia. Al cambiar la dirección de la TV, el control se reinicia en la nueva.

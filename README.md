@@ -22,7 +22,7 @@
 - **Pantalla de TV:** foto a pantalla completa, fila de apps y widgets de cristal que se adaptan al fondo.
 - **Control desde el teléfono:** escaneas un QR y listo, sin instalar nada. Panel táctil, flechas, teclado y volumen.
 - **Apps web en Brave:** Netflix, YouTube, Disney+, Spotify y más. También puedes anclar cualquier página.
-- **Bloqueo de anuncios:** el de Brave más uno propio, que además cierra las ventanas que se abren solas. Se puede apagar.
+- **Bloqueo de anuncios:** el que trae Brave. Se puede apagar.
 - **Música de fondo:** sigue sonando al volver al inicio, con portada y controles.
 - **Buscador:** escribe en el teléfono qué quieres ver o pega un enlace, y se abre en la TV.
 - **Modo ambiente:** tus fotos y la hora a pantalla completa cuando nadie usa la TV.

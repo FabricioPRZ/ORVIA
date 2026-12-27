@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Cinema } from "./Cinema";
 import { Dock } from "./Dock";
@@ -44,8 +44,11 @@ export default function App() {
       localStorage.setItem("version", i.version);
     }).catch(console.error);
     const tick = () => {
-      setNow(new Date());
-      invoke<RemoteInfo>("remote_info").then(setRemote).catch(() => setRemote(null));
+      // Sin cambios no se vuelve a dibujar nada
+      setNow((old) => { const next = new Date(); return next.getMinutes() === old.getMinutes() ? old : next; });
+      invoke<RemoteInfo>("remote_info")
+        .then((next) => setRemote((old) => JSON.stringify(old) === JSON.stringify(next) ? old : next))
+        .catch(() => setRemote(null));
     };
     tick();
     const id = setInterval(tick, 5000);
@@ -103,7 +106,7 @@ export default function App() {
   if (updating) return <Updating version={updating} />;
 
   return (
-    <main className={panel === "cine" ? "dimmed" : ""} style={wallpaper ? { backgroundImage: `url(${wallpaper})` } : undefined}>
+    <main className={panel === "cine" ? "dimmed" : ""} style={wallpaper ? { "--photo": `url(${wallpaper})` } as CSSProperties : undefined}>
       {panel !== "cine" && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} message={tv?.message ?? null} />}
       {tv && panel !== "cine" && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
       {tv && panel === "cine" && <Cinema catalog={tv.catalog} onOpen={open} />}

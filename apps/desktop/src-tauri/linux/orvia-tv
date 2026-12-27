@@ -11,6 +11,7 @@ GDM=/etc/gdm3/daemon.conf
 [ ! -f /etc/gdm3/custom.conf ] || GDM=/etc/gdm3/custom.conf # Ubuntu
 LIGHTDM=/etc/lightdm/lightdm.conf.d/50-orvia-tv.conf
 SDDM=/etc/sddm.conf.d/50-orvia-tv.conf
+GRUB=/etc/default/grub.d/orvia-tv.cfg
 
 fail() { echo "$1" >&2; exit 1; }
 
@@ -69,6 +70,10 @@ lockers_on() {
         file="$home/.config/autostart/$name.desktop"
         if grep -qs '^X-ORVIA-TV=true' "$file"; then rm -f "$file"; fi
     done
+}
+
+grub_update() {
+    update-grub >/dev/null 2>&1 || echo "No se pudo actualizar GRUB: el menú de arranque quizá siga igual." >&2
 }
 
 clean_gdm() {
@@ -146,6 +151,13 @@ ENTRY
     xfce -c xfce4-power-manager -p /xfce4-power-manager/lock-screen-suspend-hibernate -n -t bool -s false
     lockers_off
 
+    # Arranca sin mostrar el menú; pulsando Esc al encender sigue saliendo
+    if command -v update-grub >/dev/null; then
+        mkdir -p "$(dirname "$GRUB")"
+        printf 'GRUB_TIMEOUT_STYLE=hidden\nGRUB_TIMEOUT=1\nGRUB_RECORDFAIL_TIMEOUT=1\n' > "$GRUB"
+        grub_update
+    fi
+
     mkdir -p "$(dirname "$MARK")"
     echo "$user" > "$MARK"
     echo "Listo. Al reiniciar, el equipo entrará como $user y abrirá ORVIA."
@@ -172,6 +184,10 @@ off() {
     xfce -c xfce4-power-manager -p /xfce4-power-manager/blank-on-ac -r
     xfce -c xfce4-power-manager -p /xfce4-power-manager/lock-screen-suspend-hibernate -r
     lockers_on
+    if [ -f "$GRUB" ]; then
+        rm -f "$GRUB"
+        grub_update
+    fi
     rm -f "$MARK"
     echo "Listo. Al reiniciar, el equipo volverá a pedir la contraseña de $user."
 }

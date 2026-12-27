@@ -8,29 +8,35 @@
 body { margin: 0; overflow: hidden; background: #0b1214; }
 p { margin: 0.2em 0 0; }
 button { font: inherit; letter-spacing: inherit; color: inherit; cursor: pointer; }
-main { position: relative; height: 100vh; background: linear-gradient(160deg, #0b1a20, #174752 55%, #0c1114) center / cover; }
-/* Oscurece un poco el borde inferior para que la fila de apps se lea sobre cualquier foto */
-main::before {
-  content: ""; position: absolute; inset: 0; transition: background-color 0.4s, backdrop-filter 0.4s;
-  background: linear-gradient(transparent 55%, rgb(0 0 0 / 0.38));
+main {
+  position: relative; height: 100vh;
+  /* La primera capa oscurece un poco el borde inferior para que la fila de apps se lea sobre cualquier foto */
+  background: linear-gradient(transparent 55%, rgb(0 0 0 / 0.38)), var(--photo, linear-gradient(160deg, #0b1a20, #174752 55%, #0c1114)) center / cover;
 }
-main.dimmed::before { background-color: rgb(6 10 12 / 0.66); -webkit-backdrop-filter: blur(30px); backdrop-filter: blur(30px); }
+main::before {
+  content: ""; position: absolute; inset: 0; opacity: 0; transition: opacity 0.3s;
+  background: linear-gradient(rgb(6 10 12 / 0.66), rgb(6 10 12 / 0.66)), var(--frost, none) center / 100% 100%;
+}
+main.dimmed::before { opacity: 1; }
 
-/* Cristal transparente: deja ver la foto y `data-tone` ajusta tinte y texto a su luz */
+/* Cristal transparente: deja ver la foto y `data-tone` ajusta tinte y texto a su luz.
+   `backdrop-filter` recalcula el desenfoque en cada cuadro y un equipo modesto no llega: `--frost` es
+   la foto ya desenfocada, colocada en `--x` y `--y` para que coincida con la de detrás. */
 .glass {
   --ink: 255 255 255;
   --tint: 12 14 16;
   color: rgb(var(--ink));
-  background: linear-gradient(155deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.03) 42%), rgb(var(--tint) / 0.2);
+  background:
+    linear-gradient(155deg, rgb(255 255 255 / 0.18), rgb(255 255 255 / 0.03) 42%),
+    linear-gradient(rgb(var(--tint) / 0.2), rgb(var(--tint) / 0.2)),
+    var(--frost, none) var(--x, 0) var(--y, 0) / 100vw 100vh no-repeat;
   border: 1px solid rgb(255 255 255 / 0.2);
   border-radius: 2rem;
   box-shadow: inset 0 1px 0 rgb(255 255 255 / 0.36), 0 0.8rem 2.6rem rgb(0 0 0 / 0.2);
-  -webkit-backdrop-filter: blur(16px) saturate(150%);
-  backdrop-filter: blur(16px) saturate(150%);
-  transition: color 0.4s, background-color 0.4s;
+  transition: color 0.4s;
 }
 .glass[data-tone="light"] { --ink: 16 20 22; --tint: 255 255 255; border-color: rgb(255 255 255 / 0.55); }
-.glass.bare { background: none; border-color: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.glass.bare { background: none; border-color: transparent; box-shadow: none; }
 .bare[data-tone="dark"] { text-shadow: 0 1px 0.8em rgb(0 0 0 / 0.55); }
 
 .remote { position: fixed; top: 2rem; left: 2rem; display: grid; gap: 0.7rem; padding: 0.7rem; }
@@ -80,13 +86,13 @@ main.dimmed::before { background-color: rgb(6 10 12 / 0.66); -webkit-backdrop-fi
 .face {
   display: grid; place-items: center; width: 8.8rem; height: 5.5rem; box-sizing: border-box; padding: 0.6rem;
   background: rgb(var(--ink, 255 255 255) / 0.12); border-radius: 1.4rem;
-  transition: scale 0.28s var(--ease), background-color 0.2s, color 0.2s, box-shadow 0.28s;
+  transition: scale 0.2s var(--ease);
 }
 .face svg { width: 2.7rem; height: 2.7rem; fill: currentColor; }
 .face b { font-size: 1.15rem; font-weight: 650; overflow-wrap: anywhere; }
 .tile small {
   display: block; margin-top: 0.7rem; width: 8.8rem; height: 1.6rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 0.95rem; font-weight: 550; opacity: 0; translate: 0 -0.3rem; transition: opacity 0.2s, translate 0.28s var(--ease);
+  font-size: 0.95rem; font-weight: 550; opacity: 0; translate: 0 -0.3rem; transition: opacity 0.2s, translate 0.2s var(--ease);
 }
 .tile:focus { outline: none; }
 .tile:focus small { opacity: 1; translate: 0; }

@@ -29,9 +29,10 @@ sudo reboot
 
 Si `sudo` no funciona, entra antes como administrador con `su -` y ejecuta `orvia-tv on USUARIO`.
 
-Desde entonces el equipo entra solo en tu usuario, abre ORVIA a pantalla completa, no se bloquea ni
+Desde entonces el equipo arranca sin el menú de GRUB, entra solo en tu usuario, abre ORVIA a pantalla completa, no se bloquea ni
 se suspende, y no pide contraseña para instalar, actualizar ni administrar nada. Tu contraseña sigue
-existiendo. Para volver a como estaba: `sudo orvia-tv off`.
+existiendo. Para volver a como estaba: `sudo orvia-tv off`. Si algún día necesitas el menú de
+arranque, pulsa `Esc` justo al encender.
 
 > [!WARNING]
 > Quien toque el equipo, o cualquier programa que se abra en él, tendrá control total. El control del

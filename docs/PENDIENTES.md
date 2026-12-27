@@ -10,7 +10,6 @@
 ## Funciones
 - [ ] Arranque automático en Windows, macOS y Fedora; en Debian y Ubuntu lo hace `orvia-tv`.
 - [ ] ORVIA Studio y cambio de tema: en pausa; el tema queda fijo en liquid-glass.
-- [ ] Perfil Lite sin desenfoque, para equipos modestos.
 - [ ] Instalar Brave en macOS.
 
 ## Proyecto

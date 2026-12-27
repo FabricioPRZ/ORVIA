@@ -290,6 +290,10 @@ impl Session {
                     Err(e) => tracing::warn!("bloqueador de anuncios: {e}"),
                 }
             }
+            // Al entrar sin contraseña el llavero queda cerrado, y Brave la pediría para abrirlo
+            if crate::update::tv_mode() {
+                cmd.arg("--password-store=basic");
+            }
             if music {
                 cmd.args(["--disable-background-timer-throttling", "--disable-renderer-backgrounding"]);
                 // Wayland no deja que una app recupere su ventana minimizada; X11 sí

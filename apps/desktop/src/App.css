@@ -113,3 +113,11 @@ main.dimmed::before { background-color: rgb(6 10 12 / 0.66); -webkit-backdrop-fi
 
 @keyframes rise { from { opacity: 0; transform: translateY(1.2rem); } }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
+
+/* Actualización */
+.updating { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 1rem; padding: 2rem; text-align: center; color: #fff; background: #0b1116; animation: rise 0.35s var(--ease); }
+.updating h1, .updating p { margin: 0; }
+.updating h1 { font-weight: 600; letter-spacing: -0.03em; }
+.updating p { max-width: 32rem; opacity: 0.75; }
+.updating i { width: 3.5rem; height: 3.5rem; margin-bottom: 1rem; border: 0.3rem solid rgb(255 255 255 / 0.18); border-top-color: #fff; border-radius: 50%; animation: spin 1s linear infinite; }
+@keyframes spin { to { rotate: 360deg; } }

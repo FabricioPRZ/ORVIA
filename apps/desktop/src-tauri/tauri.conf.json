@@ -2,7 +2,7 @@
   "$schema": "https://schema.tauri.app/config/2",
   "productName": "ORVIA",
   "mainBinaryName": "orvia",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "identifier": "com.orvia.desktop",
   "build": {
     "beforeDevCommand": "npm run dev",
@@ -44,7 +44,11 @@
         ],
         "files": {
           "/usr/lib/udev/rules.d/60-orvia.rules": "linux/60-orvia.rules",
-          "/usr/lib/modules-load.d/orvia.conf": "linux/orvia.conf"
+          "/usr/lib/modules-load.d/orvia.conf": "linux/orvia.conf",
+          "/usr/lib/ORVIA/update.sh": "linux/update.sh",
+          "/usr/lib/systemd/system/orvia-update.service": "linux/orvia-update.service",
+          "/usr/share/polkit-1/rules.d/60-orvia-update.rules": "linux/60-orvia-update.rules",
+          "/usr/bin/orvia-tv": "linux/orvia-tv"
         },
         "postInstallScript": "linux/postinst.sh"
       },

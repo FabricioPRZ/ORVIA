@@ -1,0 +1,203 @@
+#!/bin/sh
+# Convierte el equipo en una TV: entra sin contraseña, abre ORVIA y no vuelve a pedirla.
+set -eu
+# Con «su» faltan los directorios de administración
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+
+MARK=/etc/orvia/tv
+SUDOERS=/etc/sudoers.d/orvia-tv
+POLKIT=/etc/polkit-1/rules.d/00-orvia-tv.rules
+GDM=/etc/gdm3/daemon.conf
+[ ! -f /etc/gdm3/custom.conf ] || GDM=/etc/gdm3/custom.conf # Ubuntu
+LIGHTDM=/etc/lightdm/lightdm.conf.d/50-orvia-tv.conf
+SDDM=/etc/sddm.conf.d/50-orvia-tv.conf
+
+fail() { echo "$1" >&2; exit 1; }
+
+find_user() {
+    user="${1:-${SUDO_USER:-}}"
+    # Con «su» no se sabe quién era: vale si solo hay una persona en el equipo
+    if [ -z "$user" ] || [ "$user" = root ]; then
+        user=$(getent passwd | awk -F: '$3 >= 1000 && $3 < 60000 { print $1 }')
+    fi
+    case "$user" in
+        *[!a-z0-9_-]* | "" | -*) fail "Indica tu usuario: orvia-tv on USUARIO" ;;
+    esac
+    id "$user" >/dev/null 2>&1 || fail "No existe el usuario $user"
+    [ "$(id -u "$user")" -ne 0 ] || fail "Usa tu usuario, no root"
+    home=$(getent passwd "$user" | cut -d: -f6)
+}
+
+# Como el usuario, y en su sesión si está abierta para que surta efecto ya
+as_user() {
+    bus="/run/user/$(id -u "$user")/bus"
+    if [ -S "$bus" ]; then
+        runuser -u "$user" -- env HOME="$home" DBUS_SESSION_BUS_ADDRESS="unix:path=$bus" "$@"
+    else
+        runuser -u "$user" -- env HOME="$home" dbus-run-session -- "$@"
+    fi
+}
+
+setting() { as_user gsettings "$@" >/dev/null 2>&1 || true; }
+
+kde() {
+    if command -v kwriteconfig6 >/dev/null; then
+        as_user kwriteconfig6 "$@" >/dev/null 2>&1 || true
+    fi
+}
+
+xfce() {
+    if command -v xfconf-query >/dev/null; then
+        as_user xfconf-query "$@" >/dev/null 2>&1 || true
+    fi
+}
+
+LOCKERS="light-locker xfce4-screensaver xscreensaver mate-screensaver"
+
+# El bloqueo de estos escritorios es un programa que arranca con la sesión: se oculta al usuario
+lockers_off() {
+    for name in $LOCKERS; do
+        if [ -f "/etc/xdg/autostart/$name.desktop" ] && [ ! -e "$home/.config/autostart/$name.desktop" ]; then
+            printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\nX-ORVIA-TV=true\n' "$name" |
+                as_user tee "$home/.config/autostart/$name.desktop" >/dev/null
+        fi
+    done
+}
+
+lockers_on() {
+    for name in $LOCKERS; do
+        file="$home/.config/autostart/$name.desktop"
+        if grep -qs '^X-ORVIA-TV=true' "$file"; then rm -f "$file"; fi
+    done
+}
+
+clean_gdm() {
+    if [ -f "$GDM" ]; then
+        sed -i '/^[[:space:]]*AutomaticLogin\(Enable\)\{0,1\}[[:space:]]*=/d' "$GDM"
+    fi
+}
+
+login_on() {
+    manager=$(basename "$(cat /etc/X11/default-display-manager 2>/dev/null || true)")
+    case "$manager" in
+        gdm3)
+            clean_gdm
+            grep -q '^\[daemon\]' "$GDM" || printf '\n[daemon]\n' >> "$GDM"
+            sed -i "/^\[daemon\]/a AutomaticLoginEnable=true\nAutomaticLogin=$user" "$GDM"
+            ;;
+        lightdm)
+            mkdir -p "$(dirname "$LIGHTDM")"
+            printf '[Seat:*]\nautologin-user=%s\nautologin-user-timeout=0\n' "$user" > "$LIGHTDM"
+            ;;
+        sddm)
+            last=$(sed -n 's/^Session=//p' /var/lib/sddm/state.conf 2>/dev/null | head -n 1)
+            for file in "$last" /usr/share/wayland-sessions/plasma.desktop /usr/share/xsessions/*.desktop; do
+                if [ -f "$file" ]; then break; fi
+            done
+            mkdir -p "$(dirname "$SDDM")"
+            printf '[Autologin]\nUser=%s\nSession=%s\n' "$user" "$(basename "$file" .desktop)" > "$SDDM"
+            ;;
+        *) fail "No reconozco tu pantalla de inicio de sesión (${manager:-ninguna}). Sirven GDM, LightDM y SDDM." ;;
+    esac
+}
+
+on() {
+    find_user "${1:-}"
+    login_on
+
+    if command -v visudo >/dev/null; then
+        printf '%s ALL=(ALL:ALL) NOPASSWD: ALL\n' "$user" > "$SUDOERS.tmp"
+        chmod 440 "$SUDOERS.tmp"
+        # Un archivo mal escrito dejaría sudo inservible
+        visudo -cqf "$SUDOERS.tmp" || { rm -f "$SUDOERS.tmp"; fail "No se pudo preparar sudo"; }
+        mv "$SUDOERS.tmp" "$SUDOERS"
+    fi
+    mkdir -p "$(dirname "$POLKIT")"
+    cat > "$POLKIT" <<RULE
+// Creada por orvia-tv: este usuario no necesita contraseña para administrar el equipo.
+polkit.addRule(function (action, subject) {
+  if (subject.user === "$user") return polkit.Result.YES;
+});
+RULE
+    chmod 644 "$POLKIT"
+
+    as_user mkdir -p "$home/.config/autostart"
+    as_user sh -c 'cat > "$HOME/.config/autostart/orvia-tv.desktop"' <<'ENTRY'
+[Desktop Entry]
+Type=Application
+Name=ORVIA
+Exec=/usr/bin/orvia-tv start
+ENTRY
+
+    # Una TV no se bloquea ni se suspende sola: no habría forma de despertarla con el teléfono
+    setting set org.gnome.desktop.session idle-delay 0
+    setting set org.gnome.desktop.screensaver lock-enabled false
+    setting set org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type nothing
+    kde --file kscreenlockerrc --group Daemon --key Autolock false
+    kde --file kscreenlockerrc --group Daemon --key LockOnResume false
+    kde --file powerdevilrc --group AC --group SuspendAndShutdown --key AutoSuspendAction 0
+    setting set org.cinnamon.desktop.session idle-delay 0
+    setting set org.cinnamon.desktop.screensaver lock-enabled false
+    setting set org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-timeout 0
+    setting set org.mate.power-manager sleep-computer-ac 0
+    setting set org.mate.power-manager sleep-display-ac 0
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/dpms-enabled -n -t bool -s false
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/blank-on-ac -n -t int -s 0
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/lock-screen-suspend-hibernate -n -t bool -s false
+    lockers_off
+
+    mkdir -p "$(dirname "$MARK")"
+    echo "$user" > "$MARK"
+    echo "Listo. Al reiniciar, el equipo entrará como $user y abrirá ORVIA."
+    echo "Para deshacerlo: sudo orvia-tv off"
+}
+
+off() {
+    [ -f "$MARK" ] || fail "El modo TV no está activado"
+    find_user "$(cat "$MARK")"
+    clean_gdm
+    rm -f "$LIGHTDM" "$SDDM" "$POLKIT" "$SUDOERS" "$home/.config/autostart/orvia-tv.desktop"
+    setting reset org.gnome.desktop.session idle-delay
+    setting reset org.gnome.desktop.screensaver lock-enabled
+    setting reset org.gnome.settings-daemon.plugins.power sleep-inactive-ac-type
+    kde --file kscreenlockerrc --group Daemon --key Autolock --delete
+    kde --file kscreenlockerrc --group Daemon --key LockOnResume --delete
+    kde --file powerdevilrc --group AC --group SuspendAndShutdown --key AutoSuspendAction --delete
+    setting reset org.cinnamon.desktop.session idle-delay
+    setting reset org.cinnamon.desktop.screensaver lock-enabled
+    setting reset org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-timeout
+    setting reset org.mate.power-manager sleep-computer-ac
+    setting reset org.mate.power-manager sleep-display-ac
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/dpms-enabled -r
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/blank-on-ac -r
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/lock-screen-suspend-hibernate -r
+    lockers_on
+    rm -f "$MARK"
+    echo "Listo. Al reiniciar, el equipo volverá a pedir la contraseña de $user."
+}
+
+# Al entrar en la sesión
+start() {
+    # GNOME arranca con la vista de actividades abierta, por encima de ORVIA
+    (
+        for _ in 1 2 3 4 5 6 7 8; do
+            sleep 1
+            gdbus call --session --dest org.gnome.Shell --object-path /org/gnome/Shell \
+                --method org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive '<false>'
+        done
+    ) >/dev/null 2>&1 &
+    # En X11 el propio servidor apaga la pantalla a los 10 minutos
+    if command -v xset >/dev/null; then
+        xset s off -dpms 2>/dev/null || true
+    fi
+    exec /usr/bin/orvia
+}
+
+if [ "${1:-}" = start ]; then
+    start
+fi
+case "${1:-}" in
+    on | off) [ "$(id -u)" -eq 0 ] || fail "Ejecuta: sudo orvia-tv $1" ;;
+    *) fail "Uso: sudo orvia-tv on|off" ;;
+esac
+"$@"

@@ -4,5 +4,6 @@ pub mod native;
 pub mod network;
 mod process;
 pub mod programs;
+pub mod update;
 
 pub use process::Running;

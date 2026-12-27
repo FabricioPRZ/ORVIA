@@ -13,7 +13,8 @@
 | Instalar programas desde el teléfono | Con Flatpak | No | No |
 | Cambiar el Wi-Fi y crear una red propia | Con NetworkManager | No | No |
 | Instalar Brave si falta | Con `install.sh` | Con el `.exe` | No |
-| Actualizar | Con apt | A mano | A mano |
+| Actualizar | Desde Ajustes o con apt | A mano; Ajustes avisa | A mano; Ajustes avisa |
+| Entrar sin contraseña y abrir ORVIA | Con `orvia-tv`, en Debian y Ubuntu | No | No |
 
 La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 

@@ -1,5 +1,5 @@
 use orvia_api::{Change, Input, Media, Tv, images};
-use orvia_core::{App, Home, Kind as AppKind, Target, catalog};
+use orvia_core::{App, CatalogEntry, Home, Kind as AppKind, Target, catalog};
 use orvia_database::Database;
 use orvia_system::{
     Running,
@@ -29,11 +29,15 @@ struct Open {
     id: String,
     name: String,
     kind: Kind,
-    /// Abierta solo para iniciar sesión: se maneja como un programa.
+    /// Abierta solo para iniciar sesión.
     signing_in: bool,
 }
 
 impl Open {
+    /// Navegador sin DevTools: se maneja con el ratón y el teclado del sistema.
+    fn is_plain(&self) -> bool {
+        matches!(&self.kind, Kind::Web(s) if !s.controllable())
+    }
     fn is_alive(&mut self) -> bool {
         match &mut self.kind {
             Kind::Web(s) => s.is_alive(),
@@ -195,6 +199,9 @@ impl TvState {
 
     /// Las apps de Cine se abren sin estar en la fila; los programas sí deben estar añadidos.
     fn find_app(&self, id: &str) -> Result<App, String> {
+        if id.starts_with("url:") {
+            return App::from_link(id).ok_or_else(|| "Esa dirección no es válida".into());
+        }
         let home = lock(&self.db).home().map_err(|e| e.to_string())?;
         let from_catalog = || catalog().iter().find(|e| e.id == id && e.flatpak.is_none());
         let app = home.apps.into_iter().find(|a| a.id == id);
@@ -225,7 +232,7 @@ impl TvState {
 
     fn open_web(&self, app: App, url: &str) -> Result<(), String> {
         let browser = browser::detect().ok_or("Instala Brave para abrir las apps web")?;
-        let entry = catalog().iter().find(|e| e.id == app.id);
+        let entry = catalog().iter().find(|e| e.id == app.id).or_else(|| CatalogEntry::of_page(url));
         let is_music = entry.is_some_and(|e| e.kind == Some(AppKind::Music));
         let failed = |e| format!("No se pudo abrir {}: {e}", app.name);
         let block_ads = self.block_ads();
@@ -235,6 +242,14 @@ impl TvState {
                 music.session.media(Media::Pause);
             }
             self.hide_music();
+            // Las páginas que añadió la gente se abren en el navegador tal cual: muchas no reproducen
+            // si notan el control por DevTools o el bloqueador de ORVIA
+            if entry.is_none() && self.native.ready() {
+                self.close_parked();
+                let session = Session::open_plain(&browser, &self.dir, block_ads, url, false).map_err(failed)?;
+                self.set_open(Open { id: app.id, name: app.name, kind: Kind::Web(session), signing_in: false });
+                return Ok(());
+            }
             let mut parked = lock(&self.parked).take();
             let ready = parked.as_mut().is_some_and(|s| s.is_alive() && s.controllable());
             let session = match parked {
@@ -324,9 +339,13 @@ impl SharedTv {
 
     /// Vuelve a la pantalla de ORVIA.
     pub fn go_home(&self) {
+        let plain = lock(&self.open).as_ref().is_some_and(Open::is_plain);
         self.close_app();
         self.wait_until_parked(Duration::from_secs(3));
         self.focus_if_idle();
+        if plain {
+            self.clone().warm_up(); // hubo que cerrar el que estaba preparado
+        }
     }
 
     /// Abre el navegador por adelantado, detrás de ORVIA, para que la primera app no espere.
@@ -374,14 +393,11 @@ impl SharedTv {
             let mut before = (None, false);
             loop {
                 thread::sleep(Duration::from_secs(1));
-                let ended = {
-                    let mut open = lock(&self.open);
-                    let ended = open.as_mut().is_some_and(|o| !o.is_alive());
-                    if ended {
-                        *open = None;
-                    }
-                    ended
-                };
+                let gone = lock(&self.open).take_if(|o| !o.is_alive());
+                let ended = gone.is_some();
+                if gone.is_some_and(|o| o.is_plain()) {
+                    self.clone().warm_up();
+                }
                 if lock(&self.parked).as_mut().is_some_and(|s| !s.is_alive() || browser::short_of_memory()) {
                     self.close_parked();
                 }
@@ -442,6 +458,7 @@ impl Tv for SharedTv {
         }
         match &*lock(&self.open) {
             Some(Open { kind: Kind::Web(session), .. }) if session.controllable() => session.send(input),
+            Some(open) if open.is_plain() && input == Input::Back => self.native.send(Input::PageBack),
             Some(_) => self.native.send(input),
             None => match &*lock(&self.music) {
                 Some(music) if music.front => music.session.send(input),
@@ -457,7 +474,7 @@ impl Tv for SharedTv {
         let home = lock(&self.db).home().unwrap_or_default();
         let mut open = lock(&self.open).as_ref().map(|o| {
             let web = matches!(&o.kind, Kind::Web(s) if s.controllable());
-            json!({ "name": o.name, "controllable": web || self.native.ready(), "web": web, "signingIn": o.signing_in })
+            json!({ "name": o.name, "controllable": web || self.native.ready(), "web": web, "signingIn": o.signing_in, "plain": o.is_plain() && !o.signing_in })
         });
         let music = lock(&self.music).as_ref().map(|m| {
             if m.front && open.is_none() {
@@ -557,7 +574,7 @@ impl Tv for SharedTv {
             }
             self.close_parked();
         }
-        let session = Session::open_to_sign_in(&browser, &self.dir, url, music)
+        let session = Session::open_plain(&browser, &self.dir, self.block_ads(), url, music)
             .map_err(|e| format!("No se pudo abrir {}: {e}", app.name))?;
         self.set_open(Open { id, name: app.name, kind: Kind::Web(session), signing_in: true });
         self.notify("state");

@@ -24,8 +24,9 @@
 - **Apps web en Brave:** Netflix, YouTube, Disney+, Spotify y más. También puedes anclar cualquier página.
 - **Bloqueo de anuncios:** el de Brave más uno propio, que además cierra las ventanas que se abren solas. Se puede apagar.
 - **Música de fondo:** sigue sonando al volver al inicio, con portada y controles.
+- **Buscador:** escribe en el teléfono qué quieres ver o pega un enlace, y se abre en la TV.
 - **Modo ambiente:** tus fotos y la hora a pantalla completa cuando nadie usa la TV.
-- **Widgets:** reloj, clima, nota, fotos, música y cuenta atrás, donde quieras y del tamaño que quieras.
+- **Widgets:** reloj, clima, pronóstico, calendario, pendientes, relojes del mundo, música, fotos y más, donde quieras y del tamaño que quieras.
 - **Modo TV:** en Debian y Ubuntu, el equipo enciende directo en ORVIA, sin contraseñas.
 - **Wi-Fi desde el teléfono:** en Linux, si la TV se queda sin red, crea la suya para que no pierdas el control.
 

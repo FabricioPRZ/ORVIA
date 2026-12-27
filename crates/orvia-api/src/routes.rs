@@ -44,6 +44,15 @@ pub(crate) async fn script() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("page/page.js"))
 }
 
+/// Icono y nombre al añadir el control a la pantalla de inicio del teléfono.
+pub(crate) async fn icon() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "image/png")], include_bytes!("page/icon.png"))
+}
+
+pub(crate) async fn manifest() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "application/manifest+json")], include_str!("page/manifest.json"))
+}
+
 /// Los programas externos y la base de datos bloquean: fuera del hilo del servidor.
 async fn run<T: Send + 'static>(
     ctx: Context,

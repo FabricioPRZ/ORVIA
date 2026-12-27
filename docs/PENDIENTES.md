@@ -4,6 +4,7 @@
 - [ ] Toshiba: modo AP de su tarjeta, fluidez de la 0.6.0, arranque sin GRUB y manejo de programas.
 - [ ] `orvia-tv` con GDM: en una máquina virtual con Debian 13 la pantalla quedó en negro.
 - [ ] La [guía de equipos](EQUIPO.md), con más componentes, cables y televisores.
+- [ ] Buscadores de los servicios y páginas ancladas reales, con internet.
 - [ ] Netflix y Spotify en Brave, con cuenta, e iniciar sesión en Google con el modo nuevo.
 - [ ] Uso en Windows, incluida la instalación de Brave con `winget`.
 - [ ] Uso en macOS.

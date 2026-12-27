@@ -1,3 +1,4 @@
+use crate::home::host;
 use serde::{Deserialize, Serialize};
 use std::sync::LazyLock;
 
@@ -16,6 +17,8 @@ pub struct CatalogEntry {
     /// Color de marca al enfocarla; sin él, blanco.
     pub color: Option<String>,
     pub about: Option<String>,
+    /// Dirección de su buscador; lo buscado va al final.
+    pub search: Option<String>,
     pub icon: Option<String>,
 }
 
@@ -26,6 +29,15 @@ pub enum Kind {
     Music,
     /// Películas y series gratis y con licencia: aparecen en Cine.
     Free,
+}
+
+impl CatalogEntry {
+    /// Servicio al que pertenece una página.
+    pub fn of_page(url: &str) -> Option<&'static Self> {
+        // Enlace corto que da el botón Compartir
+        let host = host(url).map(|h| if h == "youtu.be" { "youtube.com" } else { h })?;
+        catalog().iter().find(|e| e.url.as_deref().and_then(self::host) == Some(host))
+    }
 }
 
 pub fn catalog() -> &'static [CatalogEntry] {

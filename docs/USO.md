@@ -24,6 +24,18 @@ si el router le da otra a la TV.
 El volumen es el del equipo. También puedes usar un teclado conectado: flechas, Intro, Esc y F11 para
 pantalla completa.
 
+### Buscar
+
+Escribe en **Buscar** y elige dónde: salen los servicios de tu fila que tienen buscador, y YouTube. Si pegas un
+enlace, **Abrir** lo muestra en la TV sin añadirlo a la fila.
+
+### En las páginas que añadiste tú
+
+Se abren en Brave tal cual, así que ORVIA no ve qué hay en pantalla y cambian dos cosas:
+
+- **Atrás** vuelve a la página anterior. Para salir de un video está **Salir de pantalla completa**.
+- Si se abre otra pestaña, **Cerrar pestaña** vuelve a la tuya. Al cerrar la última, vuelves al inicio.
+
 ## Apps
 
 En **Apps** puedes:
@@ -51,7 +63,7 @@ lo que use tu cuenta de Google:
    conectados al equipo.
 3. Pulsa **Listo, ya entré**. ORVIA recupera el control y la sesión se conserva.
 
-En este modo no hay bloqueador propio y en el control no funciona «Atrás». Necesita el mismo permiso que
+En este modo no hay bloqueador propio. Las páginas que añadiste tú no lo necesitan. El modo requiere el mismo permiso que
 [manejar programas](INSTALAR.md#requisitos).
 
 ORVIA usa su propio perfil de Brave, separado del tuyo, así que hay que iniciar sesión una vez. Las
@@ -67,6 +79,10 @@ una página abre sola una ventana de otro sitio, ORVIA la cierra y el teléfono 
 20 segundos, por si la querías. Las ventanas para iniciar sesión con Google, Apple, Microsoft o
 Facebook sí se permiten.
 
+Las páginas que añades a mano y los enlaces se abren en Brave normal, solo con el bloqueo que trae Brave: muchas
+no reproducen si notan otro bloqueador. Si falta el permiso para [manejar programas](INSTALAR.md#requisitos), se
+abren como las demás.
+
 Si algo no se reproduce, apaga **Bloquear anuncios** en los ajustes de la TV o en la pestaña Apps del
 teléfono, y vuelve a abrir la app. Se apaga todo: lo de ORVIA, lo de Brave y el cierre de ventanas.
 
@@ -76,7 +92,10 @@ Spotify tiene anuncios de audio.
 ## Pantalla
 
 - **Widgets:** arrástralos en la miniatura. Al tocar uno eliges tamaño y si lleva fondo de cristal.
-- **Clima:** busca tu ciudad.
+- **Clima, Pronóstico y Sol y luna:** comparten la ciudad que elijas en cualquiera de ellos.
+- **Relojes del mundo:** hasta 4 ciudades.
+- **Pendientes:** hasta 12 cosas. Se añaden y se marcan desde el teléfono.
+- **Calendario:** marca el día de hoy y la fecha de **Cuenta atrás**.
 - **Fotos:** hasta 20. Al elegirlas, arrastra y amplía cada una para encuadrarla.
 - **Música:** muestra lo que suena en Spotify, YouTube Music, Apple Music o Deezer.
 - **Fondo:** hay seis incluidos, o usa una foto tuya: arrástrala y pellizca para encuadrarla. Una silueta

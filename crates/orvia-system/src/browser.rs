@@ -38,6 +38,10 @@ pub enum Input {
     VolumeUp,
     VolumeDown,
     Mute,
+    /// Solo en el navegador tal cual, donde ORVIA no sabe qué hay en pantalla.
+    PageBack,
+    CloseTab,
+    Escape,
 }
 
 /// Lo que se está escuchando, según la propia página (Media Session).
@@ -350,11 +354,14 @@ fn start(browser: &Browser, cmd: Command) -> io::Result<Running> {
 }
 
 impl Session {
-    /// Abre la página sin control remoto por DevTools. Google no admite iniciar sesión en un navegador
-    /// con ese control, así que mientras tanto se maneja con el ratón y el teclado del sistema.
-    /// La sesión queda en el perfil y sirve después en [`Session::open`].
-    pub fn open_to_sign_in(browser: &Browser, data_dir: &Path, url: &str, music: bool) -> io::Result<Self> {
+    /// Abre la página en el navegador tal cual, sin DevTools ni el bloqueador de ORVIA: se maneja con el
+    /// ratón y el teclado del sistema. Google no admite iniciar sesión de otro modo, y algunas páginas
+    /// no reproducen. Las sesiones quedan en el perfil y sirven después en [`Session::open`].
+    pub fn open_plain(browser: &Browser, data_dir: &Path, block_ads: bool, url: &str, music: bool) -> io::Result<Self> {
         let profile = profile_for(browser, data_dir, music)?;
+        if browser.name == "Brave" && let Err(e) = set_shields(&profile, block_ads) {
+            tracing::warn!("escudos de Brave: {e}");
+        }
         let mut cmd = kiosk(browser, &profile);
         cmd.arg(url);
         Ok(Self {
@@ -1251,7 +1258,7 @@ mod tests {
         let launch = std::iter::once(bin).chain(args.map(String::from)).collect();
         let browser = found("Chromium", launch, None);
         for signed_in in [false, true] {
-            let mut session = Session::open_to_sign_in(&browser, &dir, &url, false).unwrap();
+            let mut session = Session::open_plain(&browser, &dir, true, &url, false).unwrap();
             let sent = timeout(Duration::from_secs(20), seen.recv()).await.unwrap().unwrap();
             assert_eq!(sent, signed_in);
             tokio::time::sleep(Duration::from_secs(1)).await;

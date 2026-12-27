@@ -116,6 +116,8 @@ impl Server {
             .route("/", get(routes::page))
             .route("/page.css", get(routes::style))
             .route("/page.js", get(routes::script))
+            .route("/icon.png", get(routes::icon))
+            .route("/manifest.json", get(routes::manifest))
             .route("/ws", get(socket::upgrade))
             .route("/api/state", get(routes::state))
             .route("/api/home", put(routes::save_home))

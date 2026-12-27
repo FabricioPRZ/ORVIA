@@ -18,7 +18,7 @@
 
 La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 
-## Qué se ha probado (v0.7.1)
+## Qué se ha probado (v0.8.0)
 
 | | Estado |
 |---|---|

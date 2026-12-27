@@ -46,6 +46,31 @@ kde() {
     fi
 }
 
+xfce() {
+    if command -v xfconf-query >/dev/null; then
+        as_user xfconf-query "$@" >/dev/null 2>&1 || true
+    fi
+}
+
+LOCKERS="light-locker xfce4-screensaver xscreensaver mate-screensaver"
+
+# El bloqueo de estos escritorios es un programa que arranca con la sesión: se oculta al usuario
+lockers_off() {
+    for name in $LOCKERS; do
+        if [ -f "/etc/xdg/autostart/$name.desktop" ] && [ ! -e "$home/.config/autostart/$name.desktop" ]; then
+            printf '[Desktop Entry]\nType=Application\nName=%s\nHidden=true\nX-ORVIA-TV=true\n' "$name" |
+                as_user tee "$home/.config/autostart/$name.desktop" >/dev/null
+        fi
+    done
+}
+
+lockers_on() {
+    for name in $LOCKERS; do
+        file="$home/.config/autostart/$name.desktop"
+        if grep -qs '^X-ORVIA-TV=true' "$file"; then rm -f "$file"; fi
+    done
+}
+
 clean_gdm() {
     if [ -f "$GDM" ]; then
         sed -i '/^[[:space:]]*AutomaticLogin\(Enable\)\{0,1\}[[:space:]]*=/d' "$GDM"
@@ -111,6 +136,15 @@ ENTRY
     kde --file kscreenlockerrc --group Daemon --key Autolock false
     kde --file kscreenlockerrc --group Daemon --key LockOnResume false
     kde --file powerdevilrc --group AC --group SuspendAndShutdown --key AutoSuspendAction 0
+    setting set org.cinnamon.desktop.session idle-delay 0
+    setting set org.cinnamon.desktop.screensaver lock-enabled false
+    setting set org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-timeout 0
+    setting set org.mate.power-manager sleep-computer-ac 0
+    setting set org.mate.power-manager sleep-display-ac 0
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/dpms-enabled -n -t bool -s false
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/blank-on-ac -n -t int -s 0
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/lock-screen-suspend-hibernate -n -t bool -s false
+    lockers_off
 
     mkdir -p "$(dirname "$MARK")"
     echo "$user" > "$MARK"
@@ -129,6 +163,15 @@ off() {
     kde --file kscreenlockerrc --group Daemon --key Autolock --delete
     kde --file kscreenlockerrc --group Daemon --key LockOnResume --delete
     kde --file powerdevilrc --group AC --group SuspendAndShutdown --key AutoSuspendAction --delete
+    setting reset org.cinnamon.desktop.session idle-delay
+    setting reset org.cinnamon.desktop.screensaver lock-enabled
+    setting reset org.cinnamon.settings-daemon.plugins.power sleep-inactive-ac-timeout
+    setting reset org.mate.power-manager sleep-computer-ac
+    setting reset org.mate.power-manager sleep-display-ac
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/dpms-enabled -r
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/blank-on-ac -r
+    xfce -c xfce4-power-manager -p /xfce4-power-manager/lock-screen-suspend-hibernate -r
+    lockers_on
     rm -f "$MARK"
     echo "Listo. Al reiniciar, el equipo volverá a pedir la contraseña de $user."
 }
@@ -143,6 +186,10 @@ start() {
                 --method org.freedesktop.DBus.Properties.Set org.gnome.Shell OverviewActive '<false>'
         done
     ) >/dev/null 2>&1 &
+    # En X11 el propio servidor apaga la pantalla a los 10 minutos
+    if command -v xset >/dev/null; then
+        xset s off -dpms 2>/dev/null || true
+    fi
     exec /usr/bin/orvia
 }
 

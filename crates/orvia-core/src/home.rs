@@ -1,4 +1,4 @@
-use crate::catalog;
+use crate::{CatalogEntry, catalog};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
@@ -10,6 +10,7 @@ pub struct Home {
     pub widgets: Vec<Widget>,
     pub city: Option<City>,
     pub note: String,
+    pub countdown: Option<Countdown>,
     /// Crear una red Wi-Fi propia cuando la TV se queda sin conexión.
     pub own_network: bool,
 }
@@ -27,15 +28,78 @@ pub enum Target {
     Web(String),
     /// Identificador de un programa instalado; nunca una ruta ni un comando.
     Program(String),
+    /// Pantalla de ORVIA: de momento solo `cine`.
+    Section(String),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
-pub enum Widget {
+pub enum WidgetKind {
     Clock,
     Weather,
     Note,
     Photos,
+    Music,
+    Countdown,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Size {
+    Small,
+    #[default]
+    Medium,
+    Large,
+}
+
+/// `x` e `y` van de 0 a 1 dentro del espacio libre: 0 toca un borde y 1 el contrario,
+/// así un widget nunca se sale de la pantalla sea cual sea su tamaño.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(from = "SavedWidget")]
+pub struct Widget {
+    pub kind: WidgetKind,
+    pub x: f64,
+    pub y: f64,
+    pub size: Size,
+    pub glass: bool,
+}
+
+/// La v0.2 guardaba solo el nombre.
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum SavedWidget {
+    Name(WidgetKind),
+    Placed { kind: WidgetKind, x: f64, y: f64, size: Size, glass: bool },
+}
+
+impl From<SavedWidget> for Widget {
+    fn from(saved: SavedWidget) -> Self {
+        match saved {
+            SavedWidget::Name(kind) => kind.into(),
+            SavedWidget::Placed { kind, x, y, size, glass } => Self { kind, x, y, size, glass },
+        }
+    }
+}
+
+impl From<WidgetKind> for Widget {
+    fn from(kind: WidgetKind) -> Self {
+        let (x, y) = match kind {
+            WidgetKind::Clock => (1.0, 0.0),
+            WidgetKind::Weather => (1.0, 0.34),
+            WidgetKind::Note => (1.0, 0.56),
+            WidgetKind::Photos => (1.0, 1.0),
+            WidgetKind::Music => (0.0, 1.0),
+            WidgetKind::Countdown => (0.0, 0.5),
+        };
+        Self { kind, x, y, size: Size::default(), glass: true }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Countdown {
+    pub name: String,
+    /// AAAA-MM-DD
+    pub date: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -45,24 +109,31 @@ pub struct City {
     pub longitude: f64,
 }
 
+impl App {
+    pub fn from_catalog(entry: &CatalogEntry) -> Option<Self> {
+        let target = match (&entry.section, &entry.url, &entry.flatpak) {
+            (Some(section), ..) => Target::Section(section.clone()),
+            (_, Some(url), _) => Target::Web(url.clone()),
+            (.., Some(id)) => Target::Program(id.clone()),
+            _ => return None,
+        };
+        Some(Self { id: entry.id.clone(), name: entry.name.clone(), target })
+    }
+}
+
 impl Default for Home {
     fn default() -> Self {
-        let apps = ["netflix", "youtube", "disney", "prime", "hbomax", "spotify"];
+        let apps = ["cine", "netflix", "youtube", "disney", "prime", "hbomax", "spotify"];
         Self {
             apps: apps
                 .iter()
                 .filter_map(|id| catalog().iter().find(|e| e.id == *id))
-                .filter_map(|e| {
-                    Some(App {
-                        id: e.id.clone(),
-                        name: e.name.clone(),
-                        target: Target::Web(e.url.clone()?),
-                    })
-                })
+                .filter_map(App::from_catalog)
                 .collect(),
-            widgets: vec![Widget::Clock],
+            widgets: vec![WidgetKind::Clock.into(), WidgetKind::Weather.into(), WidgetKind::Music.into()],
             city: None,
             note: String::new(),
+            countdown: None,
             own_network: true,
         }
     }
@@ -94,12 +165,23 @@ impl Home {
                     }
                 }
                 Target::Program(id) if !text_ok(id, 200) => return Err("programa no válido"),
-                Target::Program(_) => {}
+                Target::Section(id) if id != "cine" => return Err("pantalla no válida"),
+                Target::Program(_) | Target::Section(_) => {}
             }
         }
-        let widgets: HashSet<_> = self.widgets.iter().collect();
+        let widgets: HashSet<_> = self.widgets.iter().map(|w| w.kind).collect();
         if widgets.len() != self.widgets.len() {
             return Err("hay widgets repetidos");
+        }
+        let inside = |v: f64| (0.0..=1.0).contains(&v);
+        if !self.widgets.iter().all(|w| inside(w.x) && inside(w.y)) {
+            return Err("posición de widget no válida");
+        }
+        if let Some(c) = &self.countdown {
+            let digits = |(i, b): (usize, u8)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() };
+            if !text_ok(&c.name, 60) || c.date.len() != 10 || !c.date.bytes().enumerate().all(digits) {
+                return Err("cuenta atrás no válida");
+            }
         }
         if self.note.chars().count() > 300 {
             return Err("la nota admite 300 caracteres");
@@ -129,7 +211,7 @@ mod tests {
     #[test]
     fn default_is_valid_and_round_trips() {
         let home = Home::default();
-        assert_eq!(home.apps.len(), 6);
+        assert_eq!(home.apps.len(), 7);
         home.validate().unwrap();
         let json = serde_json::to_string(&home).unwrap();
         assert_eq!(serde_json::from_str::<Home>(&json).unwrap(), home);
@@ -143,6 +225,15 @@ mod tests {
         with(Target::Web("http://192.168.1.5:8096".into())).validate().unwrap();
         let mut home = Home::default();
         home.apps.push(home.apps[0].clone());
+        assert!(home.validate().is_err());
+    }
+
+    #[test]
+    fn reads_widgets_saved_by_older_versions() {
+        let home: Home = serde_json::from_str(r#"{"widgets":["clock","photos"]}"#).unwrap();
+        assert_eq!(home.widgets, [WidgetKind::Clock.into(), WidgetKind::Photos.into()]);
+        let mut home = Home::default();
+        home.widgets[0].x = 1.5;
         assert!(home.validate().is_err());
     }
 }

@@ -111,6 +111,7 @@ pub fn run() {
             remote::remote_info,
             tv::tv_state,
             tv::launch,
+            tv::media,
             tv::photos,
             tv::photo,
             tv::wallpaper
@@ -121,6 +122,7 @@ pub fn run() {
             if let RunEvent::Exit = event {
                 let tv = app.state::<SharedTv>();
                 tv.close_app();
+                tv.close_music();
                 if tv.network.hotspot().is_some() {
                     tv.network.forget_hotspot();
                 }

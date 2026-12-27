@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { image, type City, type Home } from "./tv";
+import { image, type City, type Home, type Music, type Widget } from "./tv";
 import { useChanged } from "./useTvEvents";
 
 function Clock({ now }: { now: Date }) {
   return (
-    <aside className="glass widget clock">
+    <div className="card clock">
       <strong>{now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</strong>
       <p>{now.toLocaleDateString("es", { weekday: "long", day: "numeric", month: "long" })}</p>
-    </aside>
+    </div>
   );
 }
 
@@ -73,19 +73,19 @@ function Weather({ city }: { city: City | null }) {
     return () => { live = false; clearTimeout(timer); };
   }, [city?.latitude, city?.longitude]);
 
-  if (!city) return <aside className="glass widget"><p>Elige tu ciudad desde el teléfono</p></aside>;
+  if (!city) return <div className="card"><p>Elige tu ciudad desde el teléfono</p></div>;
   if (!forecast)
-    return <aside className="glass widget"><b>{city.name}</b><p>{failed ? "Sin datos del clima" : "Cargando clima…"}</p></aside>;
+    return <div className="card"><b>{city.name}</b><p>{failed ? "Sin datos del clima" : "Cargando clima…"}</p></div>;
   const [icon, label] = sky(forecast.code);
   return (
-    <aside className="glass widget weather">
+    <div className="card weather">
       <svg viewBox="0 0 24 24" aria-hidden><path d={SKY[icon]} /></svg>
       <strong>{Math.round(forecast.now)}°</strong>
       <div>
         <b>{city.name}</b>
         <p>{label} · {Math.round(forecast.max)}° / {Math.round(forecast.min)}°</p>
       </div>
-    </aside>
+    </div>
   );
 }
 
@@ -115,19 +115,71 @@ function Photos() {
     return () => { live = false; if (current) setTimeout(() => URL.revokeObjectURL(current), 2000); };
   }, [id]);
 
-  if (!url) return <aside className="glass widget"><p>Añade fotos desde el teléfono</p></aside>;
-  return <aside className="glass widget photos"><img alt="" src={url} /></aside>;
+  if (!url) return <div className="card"><p>Añade fotos desde el teléfono</p></div>;
+  return <div className="card photos"><img alt="" src={url} /></div>;
 }
 
-export function Widgets({ home, now }: { home: Home; now: Date }) {
+function Player({ music }: { music: Music | null }) {
+  const now = music?.now;
+  if (!now) return <div className="card"><p>{music ? `${music.app} está abierto` : "Abre Spotify para ver aquí tu música"}</p></div>;
+  const act = (action: string) => () => { invoke("media", { action }).catch(console.error); };
   return (
-    <div className="widgets">
-      {home.widgets.map((kind) => {
-        if (kind === "clock") return <Clock key={kind} now={now} />;
-        if (kind === "weather") return <Weather key={kind} city={home.city} />;
-        if (kind === "photos") return <Photos key={kind} />;
-        return <aside key={kind} className="glass widget note"><p>{home.note || "Escribe una nota desde el teléfono"}</p></aside>;
-      })}
+    <div className="card music">
+      {now.artwork && <img alt="" src={now.artwork} />}
+      <div className="song">
+        <b>{now.title}</b>
+        <p>{now.artist}</p>
+        <div className="keys">
+          <button aria-label="Anterior" onClick={act("previous")}><svg viewBox="0 0 24 24"><path d="M7 6v12M18 6.5v11L9.5 12Z" /></svg></button>
+          <button aria-label={now.playing ? "Pausar" : "Reproducir"} onClick={act("toggle")}>
+            <svg viewBox="0 0 24 24"><path d={now.playing ? "M9 6v12M15 6v12" : "M8 5.5v13L18.5 12Z"} /></svg>
+          </button>
+          <button aria-label="Siguiente" onClick={act("next")}><svg viewBox="0 0 24 24"><path d="M17 6v12M6 6.5v11L14.5 12Z" /></svg></button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Countdown({ event, now }: { event: Home["countdown"]; now: Date }) {
+  if (!event) return <div className="card"><p>Elige una fecha desde el teléfono</p></div>;
+  const [y, m, d] = event.date.split("-").map(Number);
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = Math.round((Date.UTC(y, m - 1, d) - today) / 86_400_000);
+  const label = days === 0 ? "¡Es hoy!" : Math.abs(days) === 1 ? "día" : "días";
+  return (
+    <div className="card countdown">
+      {days !== 0 && <strong>{Math.abs(days)}</strong>}
+      <div><b>{label}</b><p>{days < 0 ? "desde" : days ? "para" : ""} {event.name}</p></div>
+    </div>
+  );
+}
+
+type Props = { home: Home; now: Date; music: Music | null; inert: boolean };
+
+export function Widgets({ home, now, music, inert }: Props) {
+  const content = (kind: Widget["kind"]) => {
+    switch (kind) {
+      case "clock": return <Clock now={now} />;
+      case "weather": return <Weather city={home.city} />;
+      case "photos": return <Photos />;
+      case "music": return <Player music={music} />;
+      case "countdown": return <Countdown event={home.countdown} now={now} />;
+      case "note": return <div className="card note"><p>{home.note || "Escribe una nota desde el teléfono"}</p></div>;
+    }
+  };
+  return (
+    <div className="stage" inert={inert}>
+      {home.widgets.map((w) => (
+        <aside
+          key={w.kind}
+          className={`widget ${w.size} glass${w.glass ? "" : " bare"}`}
+          // El mismo porcentaje como posición y desplazamiento: 1 pega el widget al borde sin salirse
+          style={{ left: `${w.x * 100}%`, top: `${w.y * 100}%`, translate: `${-w.x * 100}% ${-w.y * 100}%` }}
+        >
+          {content(w.kind)}
+        </aside>
+      ))}
     </div>
   );
 }

@@ -1,0 +1,2 @@
+# Permite que quien tiene la sesión abierta en la pantalla maneje los programas con ORVIA Remote.
+KERNEL=="uinput", SUBSYSTEM=="misc", TAG+="uaccess", OPTIONS+="static_node=uinput"

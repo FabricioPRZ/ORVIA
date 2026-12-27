@@ -18,7 +18,10 @@
 - [x] Catálogo de apps (accesos web y Flatpak).
 - [x] Redes Wi-Fi desde el teléfono, con red propia si no hay conexión.
 - [x] Instaladores automáticos para Windows, Linux y Mac (ver INSTALAR.md).
-- [ ] Probar en la Toshiba: modo AP de su tarjeta, Netflix en Chrome y fluidez del cristal.
+- [x] Widgets con posición, tamaño y estilo; música con portada; cuenta atrás.
+- [x] Fondos incluidos, Cine y páginas web ancladas como apps.
+- [x] Instalación con un comando y actualización con apt.
+- [ ] Probar en la Toshiba: modo AP de su tarjeta, Netflix y Spotify en Brave, manejar programas y fluidez del cristal.
 - [ ] Arranque automático en la Toshiba.
 
 Decisión: el remoto no pide aprobación; cualquiera en la red local puede usarlo.

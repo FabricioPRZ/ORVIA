@@ -1,4 +1,4 @@
-use crate::{Context, Tv};
+use crate::{Context, Media, Tv};
 use axum::{
     Json,
     extract::State,
@@ -13,7 +13,12 @@ type Failure = (StatusCode, String);
 
 #[derive(Deserialize)]
 pub(crate) struct Id {
-    id: String,
+    pub(crate) id: String,
+}
+
+#[derive(Deserialize)]
+pub(crate) struct MediaAction {
+    action: Media,
 }
 
 #[derive(Deserialize)]
@@ -66,6 +71,20 @@ pub(crate) async fn launch(
     Json(app): Json<Id>,
 ) -> Result<StatusCode, Failure> {
     run(ctx, move |tv| tv.launch(&app.id)).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn media(State(ctx): State<Context>, Json(m): Json<MediaAction>) -> StatusCode {
+    ctx.tv.media(m.action);
+    StatusCode::NO_CONTENT
+}
+
+pub(crate) async fn close_music(State(ctx): State<Context>) -> Result<StatusCode, Failure> {
+    run(ctx, |tv| {
+        tv.close_music();
+        Ok(())
+    })
+    .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

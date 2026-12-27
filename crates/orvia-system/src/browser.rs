@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    sync::{Arc, Mutex},
     time::Duration,
 };
 use tokio::{sync::mpsc, time::timeout};
@@ -31,7 +32,35 @@ pub enum Input {
     Move(f64, f64),
     Scroll(f64),
     Text(String),
-    #[serde(skip)]
+    VolumeUp,
+    VolumeDown,
+    Mute,
+}
+
+/// Lo que se está escuchando, según la propia página (Media Session).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Playing {
+    pub title: String,
+    pub artist: String,
+    pub artwork: String,
+    pub playing: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Media {
+    Toggle,
+    Pause,
+    Next,
+    Previous,
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum Order {
+    Input(Input),
+    Media(Media),
+    /// Minimiza la ventana sin parar la música, o la devuelve a pantalla completa.
+    Hide(bool),
     Quit,
 }
 
@@ -51,10 +80,11 @@ pub struct Browser {
 
 pub struct Session {
     running: Running,
-    input: Option<mpsc::UnboundedSender<Input>>,
+    orders: Option<mpsc::UnboundedSender<Order>>,
+    playing: Arc<Mutex<Option<Playing>>>,
 }
 
-/// El primer navegador compatible que haya instalado, con los que admiten DRM delante.
+/// Brave si está instalado; si no, otro compatible, con los que admiten DRM delante.
 pub fn detect() -> Option<Browser> {
     candidates().into_iter().next()
 }
@@ -67,16 +97,17 @@ fn found(name: &'static str, launch: Vec<String>, profile: Option<PathBuf>) -> B
 #[cfg(target_os = "linux")]
 fn candidates() -> Vec<Browser> {
     const NATIVE: &[(&str, &str)] = &[
+        ("Brave", "brave-browser"),
+        ("Brave", "brave"),
         ("Google Chrome", "google-chrome-stable"),
         ("Google Chrome", "google-chrome"),
         ("Microsoft Edge", "microsoft-edge-stable"),
         ("Microsoft Edge", "microsoft-edge"),
-        ("Brave", "brave-browser"),
     ];
     const FLATPAK: &[(&str, &str)] = &[
+        ("Brave", "com.brave.Browser"),
         ("Google Chrome", "com.google.Chrome"),
         ("Microsoft Edge", "com.microsoft.Edge"),
-        ("Brave", "com.brave.Browser"),
     ];
     const LAST: &[(&str, &str)] =
         &[("Chromium", "chromium"), ("Chromium", "chromium-browser"), ("Firefox", "firefox")];
@@ -105,15 +136,16 @@ fn candidates() -> Vec<Browser> {
     let mut all: Vec<_> = NATIVE.iter().filter_map(native).collect();
     all.extend(FLATPAK.iter().filter_map(flatpak));
     all.extend(LAST.iter().filter_map(native));
+    all.sort_by_key(|b| b.name != "Brave"); // estable: también el Brave de Flatpak va delante
     all
 }
 
 #[cfg(windows)]
 fn candidates() -> Vec<Browser> {
     const PATHS: &[(&str, &str)] = &[
+        ("Brave", r"BraveSoftware\Brave-Browser\Application\brave.exe"),
         ("Google Chrome", r"Google\Chrome\Application\chrome.exe"),
         ("Microsoft Edge", r"Microsoft\Edge\Application\msedge.exe"),
-        ("Brave", r"BraveSoftware\Brave-Browser\Application\brave.exe"),
         ("Firefox", r"Mozilla Firefox\firefox.exe"),
     ];
     let roots: Vec<PathBuf> = ["ProgramFiles", "ProgramFiles(x86)", "LOCALAPPDATA"]
@@ -132,7 +164,7 @@ fn candidates() -> Vec<Browser> {
 
 #[cfg(target_os = "macos")]
 fn candidates() -> Vec<Browser> {
-    ["Google Chrome", "Microsoft Edge", "Brave", "Chromium", "Firefox"]
+    ["Brave", "Google Chrome", "Microsoft Edge", "Chromium", "Firefox"]
         .into_iter()
         .filter_map(|name| {
             let (app, bin) = match name {
@@ -146,14 +178,38 @@ fn candidates() -> Vec<Browser> {
         .collect()
 }
 
+/// Brave trae desactivado Widevine, que piden Netflix y Spotify. Se activa en el perfil
+/// de ORVIA, no en el personal; el propio navegador lo descarga la primera vez.
+fn enable_widevine(profile: &Path) -> io::Result<()> {
+    let file = profile.join("Local State");
+    let mut state: Value =
+        fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
+    if state["brave"]["widevine_opted_in"] != true {
+        if !state["brave"].is_object() {
+            state["brave"] = json!({});
+        }
+        state["brave"]["widevine_opted_in"] = true.into();
+        fs::write(file, state.to_string())?;
+    }
+    Ok(())
+}
+
 impl Session {
-    /// Debe llamarse dentro de un runtime de Tokio.
-    pub fn open(browser: &Browser, data_dir: &Path, url: &str) -> io::Result<Self> {
-        // Perfil aparte: conserva las sesiones iniciadas y no toca el navegador personal
-        let profile = browser.profile.clone().unwrap_or_else(|| {
-            data_dir.join(if browser.chromium { "browser" } else { "browser-firefox" })
-        });
+    /// Debe llamarse dentro de un runtime de Tokio. La música usa un perfil aparte para
+    /// poder seguir sonando mientras se abre otra página.
+    pub fn open(browser: &Browser, data_dir: &Path, url: &str, music: bool) -> io::Result<Self> {
+        // Perfil propio: conserva las sesiones iniciadas y no toca el navegador personal
+        let folder = format!(
+            "{}{}",
+            browser.name.to_lowercase().replace(' ', "-"),
+            if music { "-music" } else { "" }
+        );
+        let base = browser.profile.clone().unwrap_or_else(|| data_dir.join("browsers"));
+        let profile = base.join(folder);
         fs::create_dir_all(&profile)?;
+        if browser.name == "Brave" {
+            enable_widevine(&profile)?;
+        }
         let mut cmd = command(&browser.launch[0]);
         cmd.args(&browser.launch[1..]);
         let port_file = profile.join("DevToolsActivePort");
@@ -165,35 +221,58 @@ impl Session {
                 "--no-default-browser-check",
                 "--hide-crash-restore-bubble",
                 "--kiosk",
-                url,
             ]);
+            if music {
+                cmd.args(["--disable-background-timer-throttling", "--disable-renderer-backgrounding"]);
+                // Wayland no deja que una app recupere su ventana minimizada; X11 sí
+                #[cfg(target_os = "linux")]
+                cmd.arg("--ozone-platform=x11");
+            }
+            cmd.arg(url);
         } else {
             cmd.args(["--new-instance", "--profile"]).arg(&profile).args(["--kiosk", url]);
         }
-        // Se cierra como `flatpak run <id>`: su identificador es el último argumento
         let flatpak = (browser.launch[0] == "flatpak").then(|| browser.launch[2].clone());
         let running = Running::spawn(cmd, flatpak)?;
-        let input = browser.chromium.then(|| {
+        let playing = Arc::new(Mutex::new(None));
+        let shared = playing.clone();
+        let orders = browser.chromium.then(|| {
             let (tx, rx) = mpsc::unbounded_channel();
             tokio::spawn(async move {
-                if let Err(e) = drive(port_file, rx).await {
+                if let Err(e) = drive(port_file, rx, music.then_some(shared)).await {
                     tracing::warn!("control del navegador: {e}");
                 }
             });
             tx
         });
-        Ok(Self { running, input })
+        Ok(Self { running, orders, playing })
     }
 
-    /// Falso si el navegador no se puede manejar desde el teléfono (Firefox).
+    /// Falso si el navegador no usa DevTools (Firefox): se maneja como un programa.
     pub fn controllable(&self) -> bool {
-        self.input.as_ref().is_some_and(|tx| !tx.is_closed())
+        self.orders.as_ref().is_some_and(|tx| !tx.is_closed())
+    }
+
+    fn order(&self, order: Order) {
+        if let Some(tx) = &self.orders {
+            let _ = tx.send(order);
+        }
     }
 
     pub fn send(&self, input: Input) {
-        if let Some(tx) = &self.input {
-            let _ = tx.send(input);
-        }
+        self.order(Order::Input(input));
+    }
+
+    pub fn media(&self, action: Media) {
+        self.order(Order::Media(action));
+    }
+
+    pub fn hide(&self, hidden: bool) {
+        self.order(Order::Hide(hidden));
+    }
+
+    pub fn playing(&self) -> Option<Playing> {
+        self.playing.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
     pub fn is_alive(&mut self) -> bool {
@@ -202,7 +281,7 @@ impl Session {
 
     /// Pide el cierre ordenado, para no perder sesiones, y si no responde lo fuerza.
     pub fn close(&mut self) {
-        self.send(Input::Quit);
+        self.order(Order::Quit);
         for _ in 0..if self.controllable() { 30 } else { 0 } {
             if !self.is_alive() {
                 return;
@@ -288,7 +367,7 @@ impl Page {
             Input::Scroll(dy) if dy.is_finite() => vec![("Input.dispatchMouseEvent",
                 json!({ "type": "mouseWheel", "x": x, "y": y, "deltaX": 0,
                     "deltaY": dy.clamp(-2000.0, 2000.0) }))],
-            Input::Scroll(_) | Input::Home | Input::Quit => vec![],
+            _ => vec![],
         }
     }
 
@@ -298,35 +377,106 @@ impl Page {
     }
 }
 
-async fn drive(port_file: PathBuf, mut rx: mpsc::UnboundedReceiver<Input>) -> Result<(), Error> {
+/// Guarda los botones de la página (siguiente, pausa…) para poder pulsarlos desde fuera.
+const MEDIA: &str = r#"(() => {
+  if (window.__orvia || !navigator.mediaSession) return;
+  const ms = navigator.mediaSession, handlers = {}, set = ms.setActionHandler.bind(ms);
+  ms.setActionHandler = (name, f) => { handlers[name] = f; return set(name, f); };
+  const element = () => [...document.querySelectorAll("audio,video")].find((e) => e.currentSrc);
+  const playing = () => ms.playbackState === "none" ? !!element() && !element().paused : ms.playbackState === "playing";
+  Object.defineProperty(window, "__orvia", { value: {
+    now() {
+      const m = ms.metadata;
+      if (!m) return null;
+      const art = [...m.artwork].pop()?.src || "";
+      return { title: m.title, artist: m.artist, artwork: art, playing: playing() };
+    },
+    act(name) {
+      if (name === "toggle") name = playing() ? "pause" : "play";
+      if (name === "pause" && !playing()) return;
+      if (handlers[name]) handlers[name]({ action: name });
+      else if (name === "play" || name === "pause") element()?.[name]();
+    },
+  } });
+})()"#;
+
+/// Una conexión con el navegador: numera las llamadas y sabe a qué pestaña van.
+struct Link<S> {
+    out: S,
+    id: u64,
+}
+
+impl<S: SinkExt<Message> + Unpin> Link<S>
+where
+    S::Error: std::error::Error + Send + Sync + 'static,
+{
+    async fn call(&mut self, tab: Option<&str>, method: &str, params: Value) -> Result<u64, Error> {
+        self.id += 1;
+        let mut call = json!({ "id": self.id, "method": method, "params": params });
+        if let Some(tab) = tab {
+            call["sessionId"] = tab.into();
+        }
+        self.out.send(Message::text(call.to_string())).await?;
+        Ok(self.id)
+    }
+}
+
+/// `music`: dónde dejar lo que suena; solo se vigila en las apps de música.
+async fn drive(
+    port_file: PathBuf,
+    mut rx: mpsc::UnboundedReceiver<Order>,
+    music: Option<Arc<Mutex<Option<Playing>>>>,
+) -> Result<(), Error> {
     let url = endpoint(&port_file).await?;
     let (socket, _) = timeout(Duration::from_secs(10), connect_async(url)).await??;
-    let (mut out, mut incoming) = socket.split();
-    let mut id = 1u64;
-    let attach = json!({ "id": id, "method": "Target.setAutoAttach", "params":
-        { "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true } });
-    out.send(Message::text(attach.to_string())).await?;
+    let (out, mut incoming) = socket.split();
+    let mut link = Link { out, id: 0 };
+    let attach = json!({ "autoAttach": true, "waitForDebuggerOnStart": false, "flatten": true });
+    link.call(None, "Target.setAutoAttach", attach).await?;
 
     // Pestañas en orden de apertura; se controla la última, que es la visible
     let mut tabs: Vec<String> = Vec::new();
     let mut page = Page { size: (1280.0, 720.0), at: (640.0, 360.0) };
+    let mut window = None;
+    let (mut ask_window, mut ask_media) = (0, 0);
+    let mut clock = tokio::time::interval(Duration::from_secs(1));
     loop {
         tokio::select! {
             // Lo enviado antes de que haya página espera en la cola
-            input = rx.recv(), if !tabs.is_empty() => {
-                let Some(input) = input else { return Ok(()) };
-                id += 1;
-                if input == Input::Quit {
-                    let close = json!({ "id": id, "method": "Browser.close" });
-                    out.send(Message::text(close.to_string())).await?;
-                    continue;
+            order = rx.recv(), if !tabs.is_empty() => {
+                let Some(order) = order else { return Ok(()) };
+                let Some(tab) = tabs.last().map(String::as_str) else { continue };
+                match order {
+                    Order::Quit => { link.call(None, "Browser.close", json!({})).await?; }
+                    Order::Input(input) => for (method, params) in page.calls(input) {
+                        link.call(Some(tab), method, params).await?;
+                    },
+                    Order::Media(action) => {
+                        let name = match action {
+                            Media::Toggle => "toggle",
+                            Media::Pause => "pause",
+                            Media::Next => "nexttrack",
+                            Media::Previous => "previoustrack",
+                        };
+                        let expression = format!("window.__orvia?.act('{name}')");
+                        let params = json!({ "expression": expression, "userGesture": true });
+                        link.call(Some(tab), "Runtime.evaluate", params).await?;
+                    }
+                    Order::Hide(hidden) => if let Some(id) = &window {
+                        // DevTools exige pasar por «normal» entre los demás estados
+                        for state in ["normal", if hidden { "minimized" } else { "fullscreen" }] {
+                            let params = json!({ "windowId": id, "bounds": { "windowState": state } });
+                            link.call(Some(tab), "Browser.setWindowBounds", params).await?;
+                        }
+                        if !hidden {
+                            link.call(Some(tab), "Page.bringToFront", json!({})).await?;
+                        }
+                    }
                 }
-                let Some(tab) = tabs.last() else { continue };
-                for (method, params) in page.calls(input) {
-                    id += 1;
-                    let call = json!({ "id": id, "sessionId": tab, "method": method, "params": params });
-                    out.send(Message::text(call.to_string())).await?;
-                }
+            }
+            _ = clock.tick(), if music.is_some() && !tabs.is_empty() => {
+                let params = json!({ "expression": "window.__orvia?.now()", "returnByValue": true });
+                ask_media = link.call(tabs.last().map(String::as_str), "Runtime.evaluate", params).await?;
             }
             message = incoming.next() => {
                 let text = match message {
@@ -339,12 +489,37 @@ async fn drive(port_file: PathBuf, mut rx: mpsc::UnboundedReceiver<Input>) -> Re
                 let session = event["params"]["sessionId"].as_str();
                 match (event["method"].as_str(), session) {
                     (Some("Target.attachedToTarget"), Some(s))
-                        if event["params"]["targetInfo"]["type"] == "page" => tabs.push(s.into()),
+                        if event["params"]["targetInfo"]["type"] == "page" =>
+                    {
+                        tabs.push(s.into());
+                        if music.is_some() {
+                            link.call(Some(s), "Page.enable", json!({})).await?;
+                            let script = json!({ "source": MEDIA });
+                            link.call(Some(s), "Page.addScriptToEvaluateOnNewDocument", script).await?;
+                            // La página ya empezó sin el script: se recarga una vez
+                            let reload = json!({ "expression": "window.__orvia || location.reload()" });
+                            link.call(Some(s), "Runtime.evaluate", reload).await?;
+                            ask_window = link.call(Some(s), "Browser.getWindowForTarget", json!({})).await?;
+                        }
+                    }
                     (Some("Target.detachedFromTarget"), Some(s)) => tabs.retain(|t| t != s),
                     _ => {}
                 }
+                let id = event["id"].as_u64();
+                if id == Some(ask_window) {
+                    window = event["result"].get("windowId").cloned();
+                    continue;
+                }
+                let value = &event["result"]["result"]["value"];
+                if id == Some(ask_media) {
+                    if let Some(music) = &music {
+                        *music.lock().unwrap_or_else(|e| e.into_inner()) =
+                            serde_json::from_value(value.clone()).ok();
+                    }
+                    continue;
+                }
                 // Respuesta del puntero: tamaño real de la página
-                if let Some([w, h]) = event["result"]["result"]["value"].as_array().map(Vec::as_slice)
+                if let Some([w, h]) = value.as_array().map(Vec::as_slice)
                     && let (Some(w), Some(h)) = (w.as_f64(), h.as_f64())
                         && w >= 1.0 && h >= 1.0 {
                             page.size = (w, h);
@@ -378,7 +553,11 @@ mod tests {
                     const say=t=>fetch('/'+t);
                     onkeydown=e=>{ if(e.key!=='Unidentified') say('key-'+e.key) };
                     onclick=e=>say('click-'+e.clientX+'-'+e.clientY);
-                    i.oninput=()=>say('text-'+i.value); say('ready')</script>";
+                    i.oninput=()=>say('text-'+i.value);
+                    const ms=navigator.mediaSession;
+                    ms.metadata=new MediaMetadata({title:'Tema',artist:'Grupo',artwork:[{src:location.origin+'/a.jpg'}]});
+                    ms.setActionHandler('nexttrack',()=>{ say('siguiente'); ms.playbackState='playing' });
+                    if (window.__orvia) say('ready')</script>";
                 let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
                     Content-Length: {}\r\nConnection: close\r\n\r\n{body}", body.len()).as_bytes()).await;
             }
@@ -386,7 +565,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("orvia-browser-{}", std::process::id()));
         let args = ["--headless=new", "--no-sandbox", "--window-size=1280,720"];
         let launch = std::iter::once(bin).chain(args.map(String::from)).collect();
-        let mut session = Session::open(&found("Chromium", launch, None), &dir, &url).unwrap();
+        let mut session = Session::open(&found("Chromium", launch, None), &dir, &url, true).unwrap();
         let mut wait = async |text: &str| {
             timeout(Duration::from_secs(20), async {
                 while !seen.recv().await.unwrap().contains(text) {}
@@ -401,10 +580,32 @@ mod tests {
         session.send(Input::Move(-40.0, 40.0));
         session.send(Input::Click);
         wait("/click-600-400").await;
+        session.media(Media::Next);
+        wait("/siguiente").await;
+        for _ in 0..50 {
+            if session.playing().is_some_and(|p| p.playing) {
+                break;
+            }
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+        let playing = session.playing().unwrap();
+        assert_eq!((playing.title.as_str(), playing.artist.as_str()), ("Tema", "Grupo"));
+        assert!(playing.playing && playing.artwork.ends_with("/a.jpg"));
         tokio::task::spawn_blocking(move || {
             session.close();
             assert!(!session.is_alive());
         }).await.unwrap();
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn widevine_keeps_other_settings() {
+        let dir = std::env::temp_dir().join(format!("orvia-widevine-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("Local State"), r#"{"brave":{"x":1},"y":2}"#).unwrap();
+        enable_widevine(&dir).unwrap();
+        let state: Value = serde_json::from_slice(&fs::read(dir.join("Local State")).unwrap()).unwrap();
+        assert_eq!(state, json!({ "brave": { "x": 1, "widevine_opted_in": true }, "y": 2 }));
         fs::remove_dir_all(dir).unwrap();
     }
 

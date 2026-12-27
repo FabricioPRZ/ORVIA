@@ -1,4 +1,4 @@
-use crate::{Change, Context};
+use crate::{Change, Context, routes::Id};
 use axum::{
     Json,
     body::Bytes,
@@ -13,10 +13,24 @@ use std::{
 };
 
 pub(crate) const MAX_BYTES: usize = 8 * 1024 * 1024;
+/// Fondos incluidos, dibujados por código para ORVIA. El primero es el inicial.
+const PRESETS: &[(&str, &str, &[u8])] = &[
+    ("amanecer", "Amanecer", include_bytes!("wallpapers/amanecer.jpg")),
+    ("costa", "Costa", include_bytes!("wallpapers/costa.jpg")),
+    ("bosque", "Bosque", include_bytes!("wallpapers/bosque.jpg")),
+    ("dunas", "Dunas", include_bytes!("wallpapers/dunas.jpg")),
+    ("aurora", "Aurora", include_bytes!("wallpapers/aurora.jpg")),
+    ("noche", "Noche", include_bytes!("wallpapers/noche.jpg")),
+];
 const MAX_PHOTOS: usize = 20;
 
-pub fn wallpaper_path(dir: &Path) -> PathBuf {
+fn wallpaper_path(dir: &Path) -> PathBuf {
     dir.join("wallpaper.jpg")
+}
+
+/// La foto elegida o, si no hay, el primer fondo incluido.
+pub fn wallpaper_bytes(dir: &Path) -> Vec<u8> {
+    fs::read(wallpaper_path(dir)).unwrap_or_else(|_| PRESETS[0].2.to_vec())
 }
 
 pub fn photo_path(dir: &Path, id: u64) -> PathBuf {
@@ -58,15 +72,40 @@ fn store(ctx: &Context, path: &Path, body: &[u8], change: Change) -> StatusCode 
     }
 }
 
+fn image(bytes: impl IntoResponse) -> Response {
+    // `bytes` trae su propio tipo genérico: el de la tupla exterior gana
+    ([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response()
+}
+
 fn jpeg(path: &Path) -> Response {
     match fs::read(path) {
-        Ok(bytes) => ([(header::CONTENT_TYPE, "image/jpeg")], bytes).into_response(),
+        Ok(bytes) => image(bytes),
         Err(_) => StatusCode::NOT_FOUND.into_response(),
     }
 }
 
 pub(crate) async fn wallpaper(State(ctx): State<Context>) -> Response {
-    jpeg(&wallpaper_path(&ctx.tv.images_dir()))
+    image(wallpaper_bytes(&ctx.tv.images_dir()))
+}
+
+pub(crate) async fn presets() -> Json<Vec<serde_json::Value>> {
+    let entry = |(id, name, _): &(&str, &str, &[u8])| serde_json::json!({ "id": id, "name": name });
+    Json(PRESETS.iter().map(entry).collect())
+}
+
+fn find(id: &str) -> Option<&'static [u8]> {
+    PRESETS.iter().find(|p| p.0 == id).map(|p| p.2)
+}
+
+pub(crate) async fn preset(UrlPath(id): UrlPath<String>) -> Response {
+    find(&id).map_or_else(|| StatusCode::NOT_FOUND.into_response(), image)
+}
+
+pub(crate) async fn choose(State(ctx): State<Context>, Json(choice): Json<Id>) -> StatusCode {
+    match find(&choice.id) {
+        Some(bytes) => store(&ctx, &wallpaper_path(&ctx.tv.images_dir()), bytes, Change::Wallpaper),
+        None => StatusCode::NOT_FOUND,
+    }
 }
 
 pub(crate) async fn set_wallpaper(State(ctx): State<Context>, body: Bytes) -> StatusCode {

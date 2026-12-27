@@ -1,21 +1,37 @@
 import { invoke } from "@tauri-apps/api/core";
 
-export type AppEntry = { id: string; name: string; target: { web: string } | { program: string } };
-export type WidgetKind = "clock" | "weather" | "note" | "photos";
+export type Target = { web: string } | { program: string } | { section: string };
+export type AppEntry = { id: string; name: string; target: Target };
+export type WidgetKind = "clock" | "weather" | "note" | "photos" | "music" | "countdown";
+export type Widget = { kind: WidgetKind; x: number; y: number; size: "small" | "medium" | "large"; glass: boolean };
 export type City = { name: string; latitude: number; longitude: number };
 export type Home = {
   apps: AppEntry[];
-  widgets: WidgetKind[];
+  widgets: Widget[];
   city: City | null;
   note: string;
+  countdown: { name: string; date: string } | null;
   own_network: boolean;
 };
-export type CatalogEntry = { id: string; name: string; flatpak: string | null; icon: string | null };
+export type CatalogEntry = {
+  id: string;
+  name: string;
+  flatpak: string | null;
+  kind: "music" | "free" | null;
+  color: string | null;
+  icon: string | null;
+};
+export type Music = {
+  id: string;
+  app: string;
+  now: { title: string; artist: string; artwork: string; playing: boolean } | null;
+};
 export type TvState = {
   home: Home;
   catalog: CatalogEntry[];
   browser: { name: string; drm: boolean } | null;
   open: { name: string } | null;
+  music: Music | null;
   wifi: boolean;
   message: string | null;
 };

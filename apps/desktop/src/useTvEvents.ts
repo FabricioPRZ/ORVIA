@@ -24,3 +24,11 @@ export function useChanged(what: "state" | "wallpaper" | "photos", action: () =>
     return () => { stop.then((off) => off()); };
   }, [what, action]);
 }
+
+/** Alguien abrió una pantalla de ORVIA desde el teléfono. */
+export function useSection(action: (name: string) => void) {
+  useEffect(() => {
+    const stop = listen<string>("section", ({ payload }) => action(payload));
+    return () => { stop.then((off) => off()); };
+  }, [action]);
+}

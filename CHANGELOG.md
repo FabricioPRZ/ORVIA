@@ -1,0 +1,28 @@
+# Cambios
+
+## 0.4.0 — 2026-12-26
+- Bloqueador de anuncios propio, con listas en español, y cierre de ventanas que se abren solas.
+- Las páginas caídas o trabadas se recuperan, y Brave ya no reabre detrás las anteriores.
+- El teléfono se reconecta solo cuando pierde la conexión.
+- La pausa funciona desde la TV y el teléfono, también con audio oculto en la página.
+- Con el Wi-Fi apagado, ORVIA lo enciende y, si hace falta, crea su propia red.
+- El instalador de Windows también instala Brave si falta.
+
+## 0.3.1 — 2026-12-26
+- El cursor se ve en cualquier página, también sobre video a pantalla completa.
+- Las ventanas que abre una página ya no quedan congeladas.
+
+## 0.3.0 — 2026-12-26
+- Las apps web se abren en Brave y todos los programas se manejan desde el teléfono.
+- Widgets que se mueven y cambian de tamaño; nuevos de música y cuenta atrás.
+- Fondos incluidos, sección Cine y páginas web ancladas como apps.
+- Instalación con un comando y actualizaciones con apt.
+
+## 0.2.0 — 2026-12-26
+- Pantalla de inicio tipo TV, con widgets y cristal que se adapta al fondo.
+- Control desde el teléfono con QR, sin aprobación.
+- Cambio de Wi-Fi y red propia en Linux.
+- Instaladores para Windows, Linux y macOS.
+
+## 0.1.0
+- Primera base de la aplicación.

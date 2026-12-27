@@ -1,7 +1,6 @@
-# Tauri + React + Typescript
+# ORVIA: aplicación de escritorio
 
-This template should help get you started developing with Tauri, React and Typescript in Vite.
+Pantalla de la TV (React) y programa principal (Tauri, en `src-tauri`).
 
-## Recommended IDE Setup
-
-- [VS Code](https://code.visualstudio.com/) + [Tauri](https://marketplace.visualstudio.com/items?itemName=tauri-apps.tauri-vscode) + [rust-analyzer](https://marketplace.visualstudio.com/items?itemName=rust-lang.rust-analyzer)
+Para ejecutarla y probarla, mira la [guía de desarrollo](../../docs/DESARROLLO.md). Para entender cómo
+encaja con el resto, la [arquitectura](../../docs/ARQUITECTURA.md).

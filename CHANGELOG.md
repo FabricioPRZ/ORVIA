@@ -1,17 +1,15 @@
 # Cambios
 
 ## 0.8.0 — 2026-12-27
+- La sesión iniciada con «Iniciar sesión» se conserva al pulsar «Listo, ya entré»: Brave se cerraba antes de
+  guardarla.
+- Volver del modo para iniciar sesión tarda menos.
+- Se quitan la ruleta y el apagado desde el teléfono.
 - Widgets nuevos: calendario, pronóstico de 5 días, sol y luna, relojes del mundo y lista de pendientes.
 - Buscador en el teléfono: abre lo buscado en YouTube, Netflix, Prime Video, Spotify y otros, o un enlace pegado.
 - Las páginas ancladas a mano y los enlaces se abren en Brave normal, sin el bloqueador de ORVIA, para que
   no pidan quitarlo.
 - El control muestra el logo de ORVIA al añadirlo a la pantalla de inicio del teléfono.
-
-## 0.7.1 — 2026-12-27
-- La sesión iniciada con «Iniciar sesión» se conserva al pulsar «Listo, ya entré»: Brave se cerraba antes de
-  guardarla.
-- Volver del modo para iniciar sesión tarda menos.
-- Se quitan la ruleta y el apagado desde el teléfono.
 
 ## 0.7.0 — 2026-12-26
 - El puntero se dibuja justo donde hace clic, también con zoom o con la pantalla escalada.

@@ -265,6 +265,7 @@ function render() {
   drawStage();
 
   $("own").checked = home.own_network;
+  $("ads").checked = home.block_ads;
   $("nowifi").hidden = tv.wifi;
   $("wifi").hidden = !tv.wifi;
   $("netmsg").hidden = !tv.message;
@@ -540,6 +541,7 @@ $("join").onsubmit = (e) => {
     say(`La TV se está conectando a ${chosen.ssid}`);
   })();
 };
+$("ads").onchange = attempt((e) => { const on = e.target.checked; return edit((h) => { h.block_ads = on; }); });
 $("own").onchange = attempt((e) => { const on = e.target.checked; return edit((h) => { h.own_network = on; }); });
 
 connect();

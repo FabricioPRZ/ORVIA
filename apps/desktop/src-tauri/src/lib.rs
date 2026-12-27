@@ -115,6 +115,7 @@ pub fn run() {
             tv::photos,
             tv::photo,
             tv::wallpaper,
+            tv::set_block_ads,
             tv::can_update,
             tv::install_update,
             tv::open_download

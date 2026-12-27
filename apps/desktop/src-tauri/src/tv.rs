@@ -165,13 +165,14 @@ impl TvState {
         let entry = catalog().iter().find(|e| e.id == app.id);
         let is_music = entry.is_some_and(|e| e.kind == Some(AppKind::Music));
         let failed = |e| format!("No se pudo abrir {}: {e}", app.name);
+        let block_ads = lock(&self.db).home().map_or(true, |h| h.block_ads);
         if !is_music {
             // La música se pausa para no mezclarse con el video
             if let Some(music) = lock(&self.music).as_ref() {
                 music.session.media(Media::Pause);
             }
             self.hide_music();
-            let session = Session::open(&browser, &self.dir, self.adblock.as_deref(), url, false).map_err(failed)?;
+            let session = Session::open(&browser, &self.dir, self.adblock.as_deref(), block_ads, url, false).map_err(failed)?;
             self.set_open(Open { name: app.name, kind: Kind::Web(session) });
             return Ok(());
         }
@@ -182,7 +183,7 @@ impl TvState {
                 return Ok(());
             }
         self.close_music();
-        let session = Session::open(&browser, &self.dir, self.adblock.as_deref(), url, true).map_err(failed)?;
+        let session = Session::open(&browser, &self.dir, self.adblock.as_deref(), block_ads, url, true).map_err(failed)?;
         let music = Music { id: app.id, name: app.name, session, front: true, playing: None };
         let other = lock(&self.music).replace(music);
         if let Some(mut other) = other {
@@ -335,7 +336,15 @@ impl Tv for SharedTv {
     }
 
     fn save_home(&self, home: Home) -> Result<(), String> {
-        lock(&self.db).save_home(&home).map_err(|e| e.to_string())?;
+        let changed = {
+            let db = lock(&self.db);
+            let before = db.home().map_or(true, |h| h.block_ads);
+            db.save_home(&home).map_err(|e| e.to_string())?;
+            before != home.block_ads
+        };
+        if changed {
+            self.close_music(); // seguiría abierta con el bloqueo anterior
+        }
         self.notify("state");
         Ok(())
     }
@@ -490,4 +499,14 @@ pub async fn install_update(app: AppHandle) -> Result<(), String> {
 #[tauri::command]
 pub fn open_download() -> Result<(), String> {
     update::open_download().map_err(|e| format!("No se pudo abrir la descarga: {e}"))
+}
+
+#[tauri::command]
+pub async fn set_block_ads(app: AppHandle, on: bool) -> Result<(), String> {
+    run(app, move |tv| {
+        let mut home = lock(&tv.db).home().map_err(|e| e.to_string())?;
+        home.block_ads = on;
+        tv.save_home(home)
+    })
+    .await?
 }

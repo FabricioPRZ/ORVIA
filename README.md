@@ -22,7 +22,7 @@
 - **Pantalla de TV:** foto a pantalla completa, fila de apps y widgets de cristal que se adaptan al fondo.
 - **Control desde el teléfono:** escaneas un QR y listo, sin instalar nada. Panel táctil, flechas, teclado y volumen.
 - **Apps web en Brave:** Netflix, YouTube, Disney+, Spotify y más. También puedes anclar cualquier página.
-- **Bloqueo de anuncios:** el de Brave más uno propio, que además cierra las ventanas que se abren solas.
+- **Bloqueo de anuncios:** el de Brave más uno propio, que además cierra las ventanas que se abren solas. Se puede apagar.
 - **Música de fondo:** sigue sonando al volver al inicio, con portada y controles.
 - **Widgets:** reloj, clima, nota, fotos, música y cuenta atrás, donde quieras y del tamaño que quieras.
 - **Wi-Fi desde el teléfono:** en Linux, si la TV se queda sin red, crea la suya para que no pierdas el control.

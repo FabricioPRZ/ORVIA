@@ -13,6 +13,8 @@ pub struct Home {
     pub countdown: Option<Countdown>,
     /// Crear una red Wi-Fi propia cuando la TV se queda sin conexión.
     pub own_network: bool,
+    /// Bloquear anuncios y las ventanas que se abren solas. Algunas páginas no reproducen con esto.
+    pub block_ads: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -135,6 +137,7 @@ impl Default for Home {
             note: String::new(),
             countdown: None,
             own_network: true,
+            block_ads: true,
         }
     }
 }

@@ -85,6 +85,11 @@ impl Running {
     }
 
     pub fn close(&mut self) {
+        self.close_within(Duration::from_secs(3));
+    }
+
+    /// Pide el cierre y, si no llega en ese tiempo, lo fuerza.
+    pub(crate) fn close_within(&mut self, limit: Duration) {
         if let Some(id) = &self.flatpak {
             let _ = command("flatpak").args(["kill", id]).status();
         }
@@ -102,19 +107,34 @@ impl Running {
             let group = self.child.id() as libc::pid_t;
             // SAFETY: solo envía una señal al grupo que creó `spawn` y que sigue vivo
             unsafe { libc::killpg(group, libc::SIGTERM) };
-            for _ in 0..30 {
-                if !self.is_alive() {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(100));
+            if self.wait(limit) {
+                return;
             }
             // SAFETY: igual que arriba; el proceso aún no se ha recogido
             unsafe { libc::killpg(group, libc::SIGKILL) };
         }
         #[cfg(windows)]
-        let _ = command("taskkill").args(["/T", "/F", "/PID", &self.child.id().to_string()]).status();
+        {
+            let pid = self.child.id().to_string();
+            let _ = command("taskkill").args(["/T", "/PID", &pid]).status();
+            if self.wait(limit) {
+                return;
+            }
+            let _ = command("taskkill").args(["/T", "/F", "/PID", &pid]).status();
+        }
         let _ = self.child.kill();
         let _ = self.child.wait();
+    }
+
+    fn wait(&mut self, limit: Duration) -> bool {
+        let start = Instant::now();
+        while start.elapsed() < limit {
+            if !self.is_alive() {
+                return true;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        false
     }
 }
 

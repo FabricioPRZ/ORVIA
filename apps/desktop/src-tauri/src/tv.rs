@@ -6,6 +6,7 @@ use orvia_system::{
     browser::{self, Playing, Session},
     native::Native,
     network::{Network, Wifi},
+    power,
     programs::{self, Program},
     update,
 };
@@ -26,8 +27,11 @@ enum Kind {
 }
 
 struct Open {
+    id: String,
     name: String,
     kind: Kind,
+    /// Abierta solo para iniciar sesión: se maneja como un programa.
+    signing_in: bool,
 }
 
 impl Open {
@@ -69,6 +73,8 @@ pub struct TvState {
     native: Native,
     /// Instalaciones por id del catálogo: `None` en curso, `Some` con el error.
     installs: Mutex<HashMap<String, Option<String>>>,
+    /// Cuándo se apaga el equipo, si alguien lo pidió.
+    off_at: Mutex<Option<Instant>>,
     changes: watch::Sender<()>,
 }
 
@@ -100,6 +106,7 @@ impl TvState {
             parked: Mutex::default(),
             native: Native::default(),
             installs: Mutex::default(),
+            off_at: Mutex::default(),
             changes: watch::channel(()).0,
         }))
     }
@@ -181,6 +188,36 @@ impl TvState {
         }
     }
 
+    /// La página abierta es la de iniciar sesión de Google.
+    fn at_google(&self) -> bool {
+        match lock(&self.open).as_ref() {
+            Some(Open { kind: Kind::Web(session), .. }) => session.at_google(),
+            Some(_) => false,
+            None => lock(&self.music).as_ref().is_some_and(|m| m.front && m.session.at_google()),
+        }
+    }
+
+    /// Segundos que faltan para apagar el equipo.
+    fn off_in(&self) -> Option<u64> {
+        lock(&self.off_at).map(|at| at.saturating_duration_since(Instant::now()).as_secs())
+    }
+
+    fn shut_down(&self) -> Result<(), String> {
+        self.close_all(); // para que los navegadores guarden las sesiones
+        power::off().map_err(|e| {
+            tracing::warn!("apagar: {e}");
+            "El equipo no dejó apagarlo desde aquí".into()
+        })
+    }
+
+    /// Las apps de Cine se abren sin estar en la fila; los programas sí deben estar añadidos.
+    fn find_app(&self, id: &str) -> Result<App, String> {
+        let home = lock(&self.db).home().map_err(|e| e.to_string())?;
+        let from_catalog = || catalog().iter().find(|e| e.id == id && e.flatpak.is_none());
+        let app = home.apps.into_iter().find(|a| a.id == id);
+        app.or_else(|| from_catalog().and_then(App::from_catalog)).ok_or_else(|| "la app ya no existe".into())
+    }
+
     pub fn close_music(&self) {
         let music = lock(&self.music).take();
         if let Some(mut music) = music {
@@ -230,7 +267,7 @@ impl TvState {
                     Session::open(&browser, &self.dir, adblock, block_ads, url, false).map_err(failed)?
                 }
             };
-            self.set_open(Open { name: app.name, kind: Kind::Web(session) });
+            self.set_open(Open { id: app.id, name: app.name, kind: Kind::Web(session), signing_in: false });
             return Ok(());
         }
         if let Some(music) = lock(&self.music).as_mut()
@@ -351,7 +388,7 @@ impl SharedTv {
     /// Detecta que la app se cerró por su cuenta.
     pub fn watch_app(self) {
         thread::spawn(move || {
-            let mut blocked = None;
+            let mut before = (None, false, false);
             loop {
                 thread::sleep(Duration::from_secs(1));
                 let ended = {
@@ -366,10 +403,16 @@ impl SharedTv {
                     self.close_parked();
                 }
                 let music = self.refresh_music();
-                let popup = self.blocked();
-                let new_popup = popup != blocked;
-                blocked = popup;
-                if ended || music || new_popup {
+                let off_in = self.off_in();
+                // El último minuto se avisa en la pantalla
+                let now = (self.blocked(), self.at_google(), off_in.is_some_and(|s| s <= 60));
+                let changed = now != before;
+                before = now;
+                if off_in == Some(0) {
+                    lock(&self.off_at).take();
+                    let _ = self.shut_down();
+                }
+                if ended || music || changed {
                     self.notify("state");
                 }
                 if ended {
@@ -437,11 +480,11 @@ impl Tv for SharedTv {
         let home = lock(&self.db).home().unwrap_or_default();
         let mut open = lock(&self.open).as_ref().map(|o| {
             let web = matches!(&o.kind, Kind::Web(s) if s.controllable());
-            json!({ "name": o.name, "controllable": web || self.native.ready() })
+            json!({ "name": o.name, "controllable": web || self.native.ready(), "web": web, "signingIn": o.signing_in })
         });
         let music = lock(&self.music).as_ref().map(|m| {
             if m.front && open.is_none() {
-                open = Some(json!({ "name": m.name, "controllable": true, "music": true }));
+                open = Some(json!({ "name": m.name, "controllable": true, "web": true, "music": true }));
             }
             json!({ "app": m.name, "id": m.id, "now": m.playing })
         });
@@ -456,6 +499,8 @@ impl Tv for SharedTv {
             "wifi": self.network.available() || self.network.hotspot().is_some(),
             "message": self.network.message(),
             "blocked": self.blocked(),
+            "google": self.at_google(),
+            "offIn": self.off_in(),
         })
     }
 
@@ -476,11 +521,7 @@ impl Tv for SharedTv {
     }
 
     fn launch(&self, id: &str) -> Result<(), String> {
-        let home = lock(&self.db).home().map_err(|e| e.to_string())?;
-        // Lo de Cine se abre sin estar en la fila; los programas sí deben estar añadidos
-        let from_catalog = || catalog().iter().find(|e| e.id == id && e.flatpak.is_none());
-        let app = home.apps.into_iter().find(|a| a.id == id);
-        let app = app.or_else(|| from_catalog().and_then(App::from_catalog)).ok_or("la app ya no existe")?;
+        let app = self.find_app(id)?;
         let previous = lock(&self.open).take();
         if let Some(previous) = previous {
             self.put_away(previous);
@@ -496,7 +537,7 @@ impl Tv for SharedTv {
                 self.hide_music();
                 let program = programs::launch(&id)
                     .map_err(|e| format!("No se pudo abrir {}: {e}", app.name))?;
-                self.set_open(Open { name: app.name, kind: Kind::Program(program) });
+                self.set_open(Open { id: app.id, name: app.name, kind: Kind::Program(program), signing_in: false });
             }
         }
         self.notify("state");
@@ -511,6 +552,59 @@ impl Tv for SharedTv {
 
     fn close_music(&self) {
         self.0.close_music();
+    }
+
+    fn sign_in(&self, on: bool) -> Result<(), String> {
+        if !on {
+            let open = lock(&self.open).take_if(|o| o.signing_in);
+            let Some(mut open) = open else { return Ok(()) };
+            open.close();
+            return self.launch(&open.id);
+        }
+        if !self.native.ready() {
+            return Err("Falta un permiso en el equipo: instala ORVIA con el paquete .deb o .rpm".into());
+        }
+        let front = lock(&self.music).as_ref().filter(|m| m.front).map(|m| m.id.clone());
+        let id = lock(&self.open).as_ref().filter(|o| matches!(o.kind, Kind::Web(_))).map(|o| o.id.clone());
+        let music = id.is_none();
+        let id = id.or(front).ok_or("Abre antes la app")?;
+        let app = self.find_app(&id)?;
+        let Target::Web(url) = &app.target else { return Err("Esa app no es una página web".into()) };
+        let browser = browser::detect().ok_or("Instala Brave para abrir las apps web")?;
+        // Dos navegadores no pueden usar el mismo perfil a la vez
+        if music {
+            self.close_music();
+        } else {
+            let open = lock(&self.open).take();
+            if let Some(mut open) = open {
+                open.close();
+            }
+            self.close_parked();
+        }
+        let session = Session::open_to_sign_in(&browser, &self.dir, url, music)
+            .map_err(|e| format!("No se pudo abrir {}: {e}", app.name))?;
+        self.set_open(Open { id, name: app.name, kind: Kind::Web(session), signing_in: true });
+        self.notify("state");
+        Ok(())
+    }
+
+    fn power_off(&self, minutes: Option<u32>) -> Result<(), String> {
+        if minutes == Some(0) {
+            return self.shut_down();
+        }
+        *lock(&self.off_at) = minutes.map(|m| Instant::now() + Duration::from_secs(u64::from(m) * 60));
+        self.notify("state");
+        Ok(())
+    }
+
+    fn spin(&self, options: Vec<String>) {
+        self.go_home();
+        let _ = self.app.emit("spin", options);
+    }
+
+    fn show_ambient(&self) {
+        self.go_home();
+        let _ = self.app.emit("section", "ambient");
     }
 
     fn programs(&self) -> Vec<Program> {

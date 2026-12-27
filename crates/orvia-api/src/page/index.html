@@ -14,7 +14,9 @@
 
 <main>
 <section id="control">
-  <div id="open" class="row card" hidden><span></span><button data-c="home">Cerrar</button></div>
+  <div id="open" class="row card" hidden><span></span><button id="signin">Iniciar sesión</button><button data-c="home" id="close">Cerrar</button></div>
+  <div id="google" class="card" hidden><b>¿Vas a entrar con Google?</b><p>Google no lo permite mientras ORVIA controla la página. Cambia al modo para iniciar sesión, entra con tu cuenta y pulsa «Listo». Solo hace falta una vez.</p><button class="main" data-signin>Iniciar sesión</button></div>
+  <div id="signing" class="card" hidden><b>Modo para iniciar sesión</b><p>Entra con tu cuenta en la TV, con el panel táctil y el teclado de aquí. Cuando termines, pulsa «Listo».</p><button class="main" id="signed">Listo, ya entré</button></div>
   <div id="blocked" class="row card" hidden><span>Ventana bloqueada<small></small></span><button data-c="allow">Abrir</button></div>
   <div id="player" class="card" hidden>
     <img id="art" alt=""><div><b id="song"></b><small id="artist"></small></div>
@@ -42,6 +44,14 @@
 
   <h2>Abrir en la TV</h2>
   <div id="launch" class="grid"></div>
+
+  <h2>¿No saben qué ver?</h2>
+  <p class="hint">Escribe una opción por línea y la TV elige delante de todos.</p>
+  <form id="spin"><textarea name="options" rows="5" aria-label="Opciones"></textarea><button class="main">Girar la ruleta</button></form>
+
+  <h2>Apagar la TV</h2>
+  <div id="ending" class="row card" hidden><span></span><button id="keep">Cancelar</button></div>
+  <div id="off" class="chips"><button data-off="0">Ahora</button><button data-off="30">En 30 min</button><button data-off="60">En 1 hora</button><button data-off="90">En hora y media</button></div>
 </section>
 
 <section id="apps" hidden>
@@ -73,6 +83,9 @@
   <h2>Fondo</h2>
   <div id="presets"></div>
   <label class="button main">Usar una foto mía<input id="wallpaper" type="file" accept="image/*" hidden></label>
+  <h2>Modo ambiente</h2>
+  <label class="row"><span>Fotos y hora a pantalla completa<small>Tras 5 minutos sin usar el inicio. Muestra las fotos del widget o, si no hay, el fondo</small></span><input id="ambient" type="checkbox" role="switch"></label>
+  <button id="ambientnow">Ver ahora</button>
 </section>
 
 <section id="nets" hidden>
@@ -86,6 +99,13 @@
   </div>
 </section>
 </main>
+
+<dialog id="crop">
+  <p id="cropname">Arrastra la foto para centrarla y pellizca para ampliarla</p>
+  <div id="frame"><canvas></canvas></div>
+  <label>Ampliar<input id="zoom" type="range" min="0" max="1" step="0.01"></label>
+  <div class="pair"><button id="skip">Cancelar</button><button id="use" class="main">Usar así</button></div>
+</dialog>
 
 <nav>
   <button data-tab="control" aria-current="page"><svg viewBox="0 0 24 24"><path d="M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM11 14h2M11 17h2"/></svg>Control</button>

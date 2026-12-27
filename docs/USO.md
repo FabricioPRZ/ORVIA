@@ -42,6 +42,18 @@ Archive. La oferta cambia según el país y algunos llevan anuncios.
 
 ### Iniciar sesión
 
+En Netflix, Disney+ y la mayoría basta con abrir la app y entrar. Google no permite iniciar sesión en un
+navegador controlado por otro programa («Es posible que este navegador no sea seguro»). Para YouTube y todo
+lo que use tu cuenta de Google:
+
+1. Abre la app y, en el teléfono, pulsa **Iniciar sesión**. La página se abre de nuevo sin ese control.
+2. Entra con tu cuenta, usando el panel táctil y el teclado del teléfono. También sirven un ratón y un teclado
+   conectados al equipo.
+3. Pulsa **Listo, ya entré**. ORVIA recupera el control y la sesión se conserva.
+
+En este modo no hay bloqueador propio y en el control no funciona «Atrás». Necesita el mismo permiso que
+[manejar programas](INSTALAR.md#requisitos).
+
 ORVIA usa su propio perfil de Brave, separado del tuyo, así que hay que iniciar sesión una vez. Las
 apps de música usan otro perfil para seguir sonando mientras abres otra cosa.
 
@@ -65,9 +77,21 @@ Spotify tiene anuncios de audio.
 
 - **Widgets:** arrástralos en la miniatura. Al tocar uno eliges tamaño y si lleva fondo de cristal.
 - **Clima:** busca tu ciudad.
-- **Fotos:** hasta 20.
+- **Fotos:** hasta 20. Al elegirlas, arrastra y amplía cada una para encuadrarla.
 - **Música:** muestra lo que suena en Spotify, YouTube Music, Apple Music o Deezer.
-- **Fondo:** hay seis incluidos, o usa una foto tuya.
+- **Fondo:** hay seis incluidos, o usa una foto tuya: arrástrala y pellizca para encuadrarla. Una silueta
+  muestra dónde quedarán los widgets y las apps.
+- **Modo ambiente:** tras 5 minutos sin usar el inicio, muestra tus fotos y la hora a pantalla completa.
+  Cualquier botón lo quita. **Ver ahora** lo abre al momento.
+
+## Ruleta y apagado
+
+En **Control**, más abajo:
+
+- **¿No saben qué ver?** Escribe una opción por línea, sean apps o películas, y la TV sortea una. Si sale una
+  app de tu fila, puedes abrirla desde ahí.
+- **Apagar la TV:** ahora, o dentro de 30, 60 o 90 minutos. Avisa un minuto antes en la pantalla de inicio y
+  se puede cancelar. Para encenderla hay que ir al equipo.
 
 ## Wi-Fi (Linux)
 

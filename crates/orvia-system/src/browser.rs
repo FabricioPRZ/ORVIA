@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use std::{
     fs, io,
     path::{Path, PathBuf},
+    process::Command,
     sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}},
     time::{Duration, Instant},
 };
@@ -92,6 +93,8 @@ pub struct Session {
     block_ads: bool,
     /// Aparcado y ya minimizado.
     resting: Arc<AtomicBool>,
+    /// Hay a la vista una página de inicio de sesión de Google.
+    google: Arc<AtomicBool>,
 }
 
 /// Última ventana bloqueada y cuándo.
@@ -300,7 +303,69 @@ fn install_adblock(source: &Path, profile: &Path) -> io::Result<PathBuf> {
     Ok(dir)
 }
 
+/// Perfil propio: conserva las sesiones iniciadas y no toca el navegador personal.
+fn profile_for(browser: &Browser, data_dir: &Path, music: bool) -> io::Result<PathBuf> {
+    let folder =
+        format!("{}{}", browser.name.to_lowercase().replace(' ', "-"), if music { "-music" } else { "" });
+    let profile = browser.profile.clone().unwrap_or_else(|| data_dir.join("browsers")).join(folder);
+    fs::create_dir_all(&profile)?;
+    #[cfg(target_os = "linux")]
+    close_leftover(&profile);
+    if browser.name == "Brave" {
+        prepare_brave(&profile)?;
+    }
+    if browser.chromium && let Err(e) = forget_tabs(&profile) {
+        tracing::warn!("pestañas anteriores: {e}");
+    }
+    Ok(profile)
+}
+
+/// Orden para abrir el navegador a pantalla completa con ese perfil; falta la dirección.
+fn kiosk(browser: &Browser, profile: &Path) -> Command {
+    let mut cmd = command(&browser.launch[0]);
+    cmd.args(&browser.launch[1..]);
+    if !browser.chromium {
+        cmd.args(["--new-instance", "--profile"]).arg(profile).arg("--kiosk");
+        return cmd;
+    }
+    cmd.arg(format!("--user-data-dir={}", profile.display())).args([
+        "--no-first-run",
+        "--no-default-browser-check",
+        "--hide-crash-restore-bubble",
+        "--kiosk",
+        // Avisos del navegador que el teléfono no puede responder
+        "--deny-permission-prompts",
+    ]);
+    // Al entrar sin contraseña el llavero queda cerrado, y Brave la pediría para abrirlo
+    if crate::update::tv_mode() {
+        cmd.arg("--password-store=basic");
+    }
+    cmd
+}
+
+fn start(browser: &Browser, cmd: Command) -> io::Result<Running> {
+    Running::spawn(cmd, (browser.launch[0] == "flatpak").then(|| browser.launch[2].clone()))
+}
+
 impl Session {
+    /// Abre la página sin control remoto por DevTools. Google no admite iniciar sesión en un navegador
+    /// con ese control, así que mientras tanto se maneja con el ratón y el teclado del sistema.
+    /// La sesión queda en el perfil y sirve después en [`Session::open`].
+    pub fn open_to_sign_in(browser: &Browser, data_dir: &Path, url: &str, music: bool) -> io::Result<Self> {
+        let profile = profile_for(browser, data_dir, music)?;
+        let mut cmd = kiosk(browser, &profile);
+        cmd.arg(url);
+        Ok(Self {
+            running: start(browser, cmd)?,
+            orders: None,
+            playing: Arc::default(),
+            blocked: Blocked::default(),
+            block_ads: false,
+            resting: Arc::default(),
+            google: Arc::default(),
+        })
+    }
+
     /// Debe llamarse dentro de un runtime de Tokio. La música usa un perfil aparte para
     /// poder seguir sonando mientras se abre otra página.
     /// `adblock`: carpeta de la extensión que bloquea anuncios, si está incluida.
@@ -308,36 +373,13 @@ impl Session {
     pub fn open(
         browser: &Browser, data_dir: &Path, adblock: Option<&Path>, block_ads: bool, url: &str, music: bool,
     ) -> io::Result<Self> {
-        // Perfil propio: conserva las sesiones iniciadas y no toca el navegador personal
-        let folder = format!(
-            "{}{}",
-            browser.name.to_lowercase().replace(' ', "-"),
-            if music { "-music" } else { "" }
-        );
-        let base = browser.profile.clone().unwrap_or_else(|| data_dir.join("browsers"));
-        let profile = base.join(folder);
-        fs::create_dir_all(&profile)?;
-        #[cfg(target_os = "linux")]
-        close_leftover(&profile);
-        if browser.name == "Brave" {
-            prepare_brave(&profile)?;
-        }
-        let mut cmd = command(&browser.launch[0]);
-        cmd.args(&browser.launch[1..]);
+        let profile = profile_for(browser, data_dir, music)?;
+        let mut cmd = kiosk(browser, &profile);
         let port_file = profile.join("DevToolsActivePort");
         if browser.chromium {
             let _ = fs::remove_file(&port_file);
-            if let Err(e) = forget_tabs(&profile) {
-                tracing::warn!("pestañas anteriores: {e}");
-            }
-            cmd.arg(format!("--user-data-dir={}", profile.display())).args([
+            cmd.args([
                 "--remote-debugging-port=0", // solo escucha en este equipo
-                "--no-first-run",
-                "--no-default-browser-check",
-                "--hide-crash-restore-bubble",
-                "--kiosk",
-                // Avisos del navegador que el teléfono no puede responder
-                "--deny-permission-prompts",
                 "--disable-features=DisableLoadExtensionCommandLineSwitch",
             ]);
             if browser.name == "Brave" && let Err(e) = set_shields(&profile, block_ads) {
@@ -350,35 +392,30 @@ impl Session {
                     Err(e) => tracing::warn!("bloqueador de anuncios: {e}"),
                 }
             }
-            // Al entrar sin contraseña el llavero queda cerrado, y Brave la pediría para abrirlo
-            if crate::update::tv_mode() {
-                cmd.arg("--password-store=basic");
-            }
             if music {
                 cmd.args(["--disable-background-timer-throttling", "--disable-renderer-backgrounding"]);
                 // Wayland no deja que una app recupere su ventana minimizada; X11 sí
                 #[cfg(target_os = "linux")]
                 cmd.arg("--ozone-platform=x11");
             }
-            cmd.arg(url);
-        } else {
-            cmd.args(["--new-instance", "--profile"]).arg(&profile).args(["--kiosk", url]);
         }
-        let flatpak = (browser.launch[0] == "flatpak").then(|| browser.launch[2].clone());
-        let running = Running::spawn(cmd, flatpak)?;
+        cmd.arg(url);
+        let running = start(browser, cmd)?;
         let playing = Arc::new(Mutex::new(None));
         let shared = playing.clone();
         let blocked = Blocked::default();
         let popups = blocked.clone();
         let resting = Arc::new(AtomicBool::new(false));
         let rested = resting.clone();
+        let google = Arc::new(AtomicBool::new(false));
+        let at_google = google.clone();
         let orders = browser.chromium.then(|| {
             let (tx, mut rx) = mpsc::unbounded_channel();
             tokio::spawn(async move {
                 let music = music.then_some(shared);
                 // Si la conexión se corta con el navegador abierto, se recupera el control
                 loop {
-                    match drive(&port_file, &mut rx, music.as_ref(), &popups, block_ads, &rested).await {
+                    match drive(&port_file, &mut rx, music.as_ref(), &popups, block_ads, &rested, &at_google).await {
                         Ok(()) => break,
                         Err(e) => tracing::warn!("control del navegador: {e}"),
                     }
@@ -390,7 +427,7 @@ impl Session {
             });
             tx
         });
-        Ok(Self { running, orders, playing, blocked, block_ads, resting })
+        Ok(Self { running, orders, playing, blocked, block_ads, resting, google })
     }
 
     /// Falso si el navegador no usa DevTools (Firefox): se maneja como un programa.
@@ -425,6 +462,11 @@ impl Session {
         self.resting.load(Ordering::Relaxed)
     }
 
+    /// Google pide iniciar sesión, y aquí lo rechazaría: ver [`Session::open_to_sign_in`].
+    pub fn at_google(&self) -> bool {
+        self.google.load(Ordering::Relaxed)
+    }
+
     pub fn open_url(&self, url: &str) {
         self.order(Order::Open(url.into()));
     }
@@ -456,7 +498,8 @@ impl Session {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        self.running.close();
+        // Sin DevTools solo queda la señal del sistema: un disco lento tarda en guardar la sesión
+        self.running.close_within(Duration::from_secs(if self.orders.is_none() { 12 } else { 3 }));
     }
 }
 
@@ -519,9 +562,25 @@ const BLANK: &str = "data:text/html,";
 /// Página del navegador aparcado: negra, por si llega a verse.
 pub const PARKED: &str = "data:text/html,<style>html{background:%23000}</style>";
 
+/// Niveles de zoom del navegador.
+const ZOOMS: [f64; 17] = [
+    0.25, 1.0 / 3.0, 0.5, 2.0 / 3.0, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0,
+];
+
 struct Page {
     size: (f64, f64),
     at: (f64, f64),
+    /// Zoom de la página y escala de la pantalla del equipo.
+    zoom: f64,
+    density: f64,
+}
+
+/// Zoom de la página, a partir del ancho de la ventana y del de la página en su propia unidad. La
+/// barra de desplazamiento le resta algo a la página: se toma el nivel más cercano.
+fn zoom_level(window: f64, page: f64) -> f64 {
+    let ratio = window / page;
+    let away = |zoom: &f64| (ratio / zoom).ln().abs();
+    ZOOMS.into_iter().min_by(|a, b| away(a).total_cmp(&away(b))).filter(|z| away(z) < 0.05).unwrap_or(ratio)
 }
 
 impl Page {
@@ -569,9 +628,14 @@ impl Page {
         }
     }
 
+    /// El ratón se mide en la unidad de la página, pero este dibujo no cuenta su zoom y cuenta dos
+    /// veces la escala de la pantalla: sin corregirlo, la flecha y el ratón no coinciden.
     fn cursor(&self) -> (&'static str, Value) {
-        let quad: Vec<f64> =
-            ARROW.iter().flat_map(|(x, y)| [self.at.0 + x, self.at.1 + y]).collect();
+        let scale = self.zoom / self.density;
+        let quad: Vec<f64> = ARROW
+            .iter()
+            .flat_map(|(x, y)| [self.at.0 * scale + x / self.density, self.at.1 * scale + y / self.density])
+            .collect();
         ("Overlay.highlightQuad", json!({
             "quad": quad,
             "color": { "r": 255, "g": 255, "b": 255, "a": 0.95 },
@@ -721,6 +785,7 @@ async fn drive(
     blocked: &Blocked,
     block_ads: bool,
     resting: &AtomicBool,
+    google: &AtomicBool,
 ) -> Result<(), Error> {
     let url = endpoint(port_file).await?;
     let (socket, _) = timeout(Duration::from_secs(10), connect_async(url)).await??;
@@ -742,7 +807,9 @@ async fn drive(
     let mut revive: Option<(String, String)> = None;
     // Un movimiento a la vez: los que llegan mientras tanto se suman, sin formar cola
     let (mut moving, mut pending) = (None, (0.0, 0.0));
-    let mut page = Page { size: (1280.0, 720.0), at: (640.0, 360.0) };
+    let mut page = Page { size: (1280.0, 720.0), at: (640.0, 360.0), zoom: 1.0, density: 1.0 };
+    // Ancho de la ventana a la vista, y la pregunta en curso
+    let (mut ask_width, mut width) = (0, None);
     // Preguntas por la ventana de cada pestaña: id de la llamada y pestaña
     let mut ask_windows: Vec<(u64, String)> = Vec::new();
     let (mut ask_media, mut ask_size) = (0, 0);
@@ -869,6 +936,7 @@ async fn drive(
                     fresh = false;
                     link.call(Some(&tabs[0].session), "Page.resetNavigationHistory", json!({})).await?;
                 }
+                google.store(tabs.iter().any(|t| host(&t.url) == "accounts.google.com"), Ordering::Relaxed);
                 asked.retain(|(_, s, _)| tabs.iter().any(|t| t.session == *s));
                 let front = current(&tabs).map(str::to_owned);
                 for tab in &tabs {
@@ -901,6 +969,7 @@ async fn drive(
                 }
                 // Una respuesta perdida no detiene el puntero
                 moving = link.moves(front.as_deref(), &mut page, &mut pending).await?;
+                ask_width = link.call(front.as_deref(), "Browser.getWindowForTarget", json!({})).await?;
                 ask_size = link.call(front.as_deref(), "Page.getLayoutMetrics", json!({})).await?;
                 if music.is_some() {
                     let params = json!({ "expression": "window.__orvia?.now()", "returnByValue": true });
@@ -1027,6 +1096,8 @@ async fn drive(
                         let params = json!({ "windowId": window, "bounds": { "windowState": "fullscreen" } });
                         link.call(None, "Browser.setWindowBounds", params).await?;
                     }
+                } else if id == ask_width {
+                    width = event["result"]["bounds"]["width"].as_f64().filter(|w| *w >= 1.0);
                 } else if id == ask_media {
                     if let Some(music) = music {
                         *music.lock().unwrap_or_else(|e| e.into_inner()) =
@@ -1037,6 +1108,9 @@ async fn drive(
                     if let (Some(w), Some(h)) = (view["clientWidth"].as_f64(), view["clientHeight"].as_f64())
                         && w >= 1.0 && h >= 1.0 {
                             page.size = (w, h);
+                            page.zoom = width.map_or(1.0, |width| zoom_level(width, w));
+                            let real = event["result"]["visualViewport"]["clientWidth"].as_f64();
+                            page.density = real.map_or(1.0, |real| (real / w / page.zoom).clamp(0.5, 5.0));
                         }
                 } else if let Some(i) = asked.iter().position(|(ask, ..)| id == *ask) {
                     let (_, session, _) = asked.swap_remove(i);
@@ -1197,6 +1271,27 @@ mod tests {
         fs::remove_dir_all(dir).unwrap();
     }
 
+    /// Medidas tomadas con Brave 1.101 a 1366x768: la flecha debe caer donde está el ratón.
+    #[test]
+    fn draws_the_arrow_where_the_mouse_is() {
+        for (window, page, real, zoom, density) in [
+            (1366.0, 1351.0, 1351.0, 1.0, 1.0),
+            (1366.0, 1080.8, 1351.0, 1.25, 1.0),
+            (1366.0, 1688.75, 1351.0, 0.8, 1.0),
+            (1093.0, 1078.4, 1348.0, 1.0, 1.25),
+            (911.0, 716.8, 1344.0, 1.25, 1.5),
+        ] {
+            let level = zoom_level(window, page);
+            assert!((level - zoom).abs() < 0.001, "{level} en vez de {zoom}");
+            let found = real / page / level;
+            assert!((found - density).abs() < 0.002, "{found} en vez de {density}");
+            let (_, cursor) = Page { size: (page, 500.0), at: (600.0, 400.0), zoom: level, density: found }.cursor();
+            // El dibujo se amplía por la escala al cuadrado
+            let drawn = cursor["quad"][0].as_f64().unwrap() * density * density;
+            assert!((drawn - 600.0 * zoom * density).abs() < 3.0, "{drawn}");
+        }
+    }
+
     #[test]
     fn follows_the_visible_tab() {
         let tab = |session: &str, visible| Tab { session: session.into(), visible, ..Tab::default() };
@@ -1219,7 +1314,7 @@ mod tests {
 
     #[test]
     fn pointer_stays_on_screen() {
-        let mut page = Page { size: (100.0, 50.0), at: (50.0, 25.0) };
+        let mut page = Page { size: (100.0, 50.0), at: (50.0, 25.0), zoom: 1.0, density: 1.0 };
         page.calls(Input::Move(500.0, f64::NAN));
         assert_eq!(page.at, (99.0, 25.0));
         page.calls(Input::Move(-500.0, -500.0));

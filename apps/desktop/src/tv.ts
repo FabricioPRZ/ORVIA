@@ -13,6 +13,7 @@ export type Home = {
   countdown: { name: string; date: string } | null;
   own_network: boolean;
   block_ads: boolean;
+  ambient: boolean;
 };
 export type CatalogEntry = {
   id: string;
@@ -35,6 +36,8 @@ export type TvState = {
   music: Music | null;
   wifi: boolean;
   message: string | null;
+  /** Segundos que faltan para apagar el equipo. */
+  offIn: number | null;
 };
 export type RemoteInfo = {
   url: string;

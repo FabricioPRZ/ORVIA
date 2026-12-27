@@ -67,11 +67,11 @@ details .list{margin-top:.6rem}
 .grid svg{width:1.9rem;height:1.9rem;fill:currentColor;stroke:none}
 
 #stage{position:relative;aspect-ratio:16/9;margin-top:.8rem;border-radius:1.2rem;border:1px solid #ffffff3d;background:var(--photo,#174752) center/cover;font-size:calc(min(100vw - 2.4rem,31.6rem)/87);touch-action:none;user-select:none;-webkit-user-select:none}
-#stage i{position:absolute;border-radius:2em;background:#ffffff2e;border:1px dashed #ffffff5c}
-#stage .qr{left:2em;top:2em;width:18em;height:7em}
-#stage .dock{left:50%;bottom:1.8em;translate:-50% 0;width:70em;height:9.5em}
-#area{position:absolute;inset:2em 2em 13.5em}
-#area button{position:absolute;min-height:0;padding:0;border-radius:1.6em;background:#0b1214b3;border:1px solid #ffffff7a;display:grid;place-items:center;touch-action:none;overflow:hidden;transition:none}
+#stage i,.over i{position:absolute;border-radius:2em;background:#ffffff2e;border:1px dashed #ffffff5c}
+#stage .qr,.over .qr{left:2em;top:2em;width:18em;height:7em}
+#stage .dock,.over .dock{left:50%;bottom:1.8em;translate:-50% 0;width:70em;height:9.5em}
+#area,.over>div{position:absolute;inset:2em 2em 13.5em}
+#area button,.over button{position:absolute;min-height:0;padding:0;border-radius:1.6em;background:#0b1214b3;border:1px solid #ffffff7a;display:grid;place-items:center;touch-action:none;overflow:hidden;transition:none}
 #area button span{white-space:nowrap;font-size:.72rem;line-height:1.1}
 #area button:active{scale:1}
 #area [aria-pressed=true]{background:#fff;color:#0b1214;z-index:1}
@@ -84,6 +84,18 @@ details .list{margin-top:.6rem}
 #thumbs div{position:relative}
 #thumbs img{display:block;width:100%;aspect-ratio:1;object-fit:cover;border-radius:1rem}
 #thumbs button{position:absolute;top:.2rem;right:.2rem;width:2.75rem;min-height:2.75rem;padding:0;background:#000000a6}
+.card>.main{width:100%;margin-top:.8rem}
+.card>p{margin-top:.3rem}
+#ambientnow{width:100%;margin-top:.6rem}
+#crop{width:min(100% - 1.4rem,34rem);max-width:none;padding:1.1rem;border:1px solid #ffffff29;border-radius:1.8rem;background:#131c1f;color:#fff}
+#crop::backdrop{background:#000000b8}
+#frame{position:relative;margin:1rem 0;overflow:hidden;border-radius:1rem;touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+#frame canvas{display:block;width:100%;height:100%}
+.over{position:absolute;inset:0;pointer-events:none;opacity:.6;font-size:calc(min(100vw - 3.6rem,31.8rem)/87)}
+.over button{background:#0b121459;font-size:1em}
+#crop label{display:flex;align-items:center;gap:.9rem}
+#zoom{flex:1;min-height:2.75rem;padding:0;border:0;background:none;accent-color:#fff}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-top:.8rem}
 #rescan{margin-top:.6rem}
 #join{margin-top:.8rem}#join b,#join p{flex:1 1 100%}
 

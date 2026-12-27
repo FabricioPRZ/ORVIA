@@ -15,6 +15,8 @@ pub struct Home {
     pub own_network: bool,
     /// Bloquear anuncios y las ventanas que se abren solas. Algunas páginas no reproducen con esto.
     pub block_ads: bool,
+    /// Mostrar fotos y la hora a pantalla completa cuando nadie usa el inicio.
+    pub ambient: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -138,6 +140,7 @@ impl Default for Home {
             countdown: None,
             own_network: true,
             block_ads: true,
+            ambient: true,
         }
     }
 }

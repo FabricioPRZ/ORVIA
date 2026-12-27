@@ -20,6 +20,8 @@ datos se conservan al desinstalar; están en la carpeta que indica [Tus datos](#
 
 ## Usar el equipo solo como TV
 
+¿Aún eliges equipo, sistema o cables? Empieza por [Dedicar un equipo a la TV](EQUIPO.md).
+
 En Debian, Ubuntu y derivados con GNOME, KDE, XFCE u otro escritorio que use GDM, SDDM o LightDM:
 
 ```sh
@@ -29,10 +31,15 @@ sudo reboot
 
 Si `sudo` no funciona, entra antes como administrador con `su -` y ejecuta `orvia-tv on USUARIO`.
 
-Desde entonces el equipo arranca sin el menú de GRUB, entra solo en tu usuario, abre ORVIA a pantalla completa, no se bloquea ni
-se suspende, y no pide contraseña para instalar, actualizar ni administrar nada. Tu contraseña sigue
-existiendo. Para volver a como estaba: `sudo orvia-tv off`. Si algún día necesitas el menú de
-arranque, pulsa `Esc` justo al encender.
+Desde entonces, el equipo:
+
+- arranca sin mostrar el menú de GRUB; si algún día lo necesitas, pulsa `Esc` justo al encender;
+- entra solo en tu usuario y abre ORVIA a pantalla completa;
+- no se bloquea ni se suspende;
+- no pide contraseña para instalar, actualizar ni administrar nada.
+
+Tu contraseña sigue existiendo. Para volver a como estaba: `sudo orvia-tv off`. Si lo activaste antes de
+la versión 0.6.0, ejecuta otra vez `sudo orvia-tv on` para ocultar el menú de GRUB.
 
 > [!WARNING]
 > Quien toque el equipo, o cualquier programa que se abra en él, tendrá control total. El control del

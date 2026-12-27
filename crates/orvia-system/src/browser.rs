@@ -1,7 +1,7 @@
 //! Accesos web en un navegador instalado, a pantalla completa y con perfil propio.
 //! El WebView de Tauri en Linux no reproduce DRM (Netflix y similares); Chrome y Edge sí.
 //! Los navegadores basados en Chromium se manejan con el teléfono por su protocolo DevTools.
-use crate::process::{Running, command};
+use crate::{process::{Running, command}, resident::Resident};
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -93,6 +93,11 @@ pub struct Session {
     running: Running,
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     profile: PathBuf,
+    /// Para abrir más páginas en el mismo navegador.
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    browser: Browser,
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    resident: Option<Arc<Resident>>,
     orders: Option<mpsc::UnboundedSender<Order>>,
     playing: Arc<Mutex<Option<Playing>>>,
     blocked: Blocked,
@@ -221,9 +226,8 @@ fn prepare_brave(profile: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// Enciende o apaga los escudos de Brave en todas las páginas. Brave descarta el patrón
-/// `*,*`, así que se guarda uno por protocolo.
-fn set_shields(profile: &Path, on: bool) -> io::Result<()> {
+/// Cambia las preferencias del perfil, con el navegador cerrado.
+fn edit_preferences(profile: &Path, edit: impl FnOnce(&mut Value)) -> io::Result<()> {
     let default = profile.join("Default");
     let file = default.join("Preferences");
     let mut prefs: Value = match fs::read(&file) {
@@ -232,7 +236,18 @@ fn set_shields(profile: &Path, on: bool) -> io::Result<()> {
         Err(e) => return Err(e),
     };
     let before = prefs.clone();
-    for pattern in ["http://*,*", "https://*,*"] {
+    edit(&mut prefs);
+    if prefs != before {
+        fs::create_dir_all(default)?;
+        fs::write(file, prefs.to_string())?;
+    }
+    Ok(())
+}
+
+/// Enciende o apaga los escudos de Brave en todas las páginas. Brave descarta el patrón
+/// `*,*`, así que se guarda uno por protocolo.
+fn set_shields(profile: &Path, on: bool) -> io::Result<()> {
+    edit_preferences(profile, |prefs| for pattern in ["http://*,*", "https://*,*"] {
         if !on {
             prefs["profile"]["content_settings"]["exceptions"]["braveShields"][pattern] = json!({ "setting": 2 });
         } else if let Some(saved) = prefs
@@ -241,12 +256,17 @@ fn set_shields(profile: &Path, on: bool) -> io::Result<()> {
         {
             saved.remove(pattern);
         }
-    }
-    if prefs != before {
-        fs::create_dir_all(default)?;
-        fs::write(file, prefs.to_string())?;
-    }
-    Ok(())
+    })
+}
+
+/// Con el navegador siempre abierto, cada app debe abrir solo su página (Brave añadiría la anterior,
+/// que sonaría a la vez) y cerrarse sin preguntar por sus pestañas.
+#[cfg(target_os = "linux")]
+fn one_page_at_a_time(profile: &Path) -> io::Result<()> {
+    edit_preferences(profile, |prefs| {
+        prefs["session"]["restore_on_startup"] = 5.into();
+        prefs["brave"]["enable_window_closing_confirm"] = false.into();
+    })
 }
 
 /// Brave vuelve a abrir las pestañas de la última vez, incluidas las de otras apps: se
@@ -274,12 +294,17 @@ fn free_memory() -> Option<u64> {
     Some(line.trim().trim_end_matches(" kB").parse::<u64>().ok()? / 1024)
 }
 
-/// Vale la pena dejar el navegador abierto entre apps. Wayland no deja recuperar una ventana
-/// minimizada, y en Windows y macOS está sin probar.
-pub fn can_park() -> bool {
+/// El escritorio deja a ORVIA manejar las ventanas del navegador. Wayland no lo permite, y en
+/// Windows y macOS está sin probar.
+pub fn has_windows() -> bool {
     cfg!(target_os = "linux")
         && std::env::var_os("DISPLAY").is_some()
         && std::env::var_os("WAYLAND_DISPLAY").is_none()
+}
+
+/// Vale la pena dejar el navegador abierto entre apps.
+pub fn can_park() -> bool {
+    has_windows()
         && free_memory().is_some_and(|mb| mb > 1500)
 }
 
@@ -349,6 +374,9 @@ fn kiosk(browser: &Browser, profile: &Path) -> Command {
     cmd
 }
 
+/// Para que la música siga con su ventana minimizada.
+const BACKGROUND: [&str; 2] = ["--disable-background-timer-throttling", "--disable-renderer-backgrounding"];
+
 fn start(browser: &Browser, cmd: Command) -> io::Result<Running> {
     Running::spawn(cmd, (browser.launch[0] == "flatpak").then(|| browser.launch[2].clone()))
 }
@@ -356,21 +384,48 @@ fn start(browser: &Browser, cmd: Command) -> io::Result<Running> {
 impl Session {
     /// Abre la página en el navegador tal cual, sin DevTools ni el bloqueador de ORVIA: se maneja con el
     /// ratón y el teclado del sistema. Google no admite iniciar sesión de otro modo, y algunas páginas
-    /// no reproducen. Las sesiones quedan en el perfil y sirven después en [`Session::open`].
-    pub fn open_plain(browser: &Browser, data_dir: &Path, block_ads: bool, url: &str, music: bool) -> io::Result<Self> {
+    /// no reproducen. Sin `url`, deja el navegador listo y sin ventanas para [`Session::open_url`].
+    pub fn open_plain(
+        browser: &Browser, data_dir: &Path, block_ads: bool, url: Option<&str>, music: bool,
+    ) -> io::Result<Self> {
         let profile = profile_for(browser, data_dir, music)?;
         if browser.name == "Brave" && let Err(e) = set_shields(&profile, block_ads) {
             tracing::warn!("escudos de Brave: {e}");
         }
+        #[cfg(target_os = "linux")]
+        let resident = Resident::new(profile.clone()).filter(|_| browser.chromium);
+        #[cfg(not(target_os = "linux"))]
+        let resident = None;
         let mut cmd = kiosk(browser, &profile);
-        cmd.arg(url);
+        #[cfg(target_os = "linux")]
+        if resident.is_some() {
+            if let Err(e) = one_page_at_a_time(&profile) {
+                tracing::warn!("preferencias del navegador: {e}");
+            }
+            cmd.arg("--keep-alive-for-test"); // sigue abierto al cerrar la última ventana
+        }
+        if music && browser.chromium {
+            cmd.args(BACKGROUND);
+        }
+        match url {
+            Some(url) => cmd.arg(url),
+            None if resident.is_some() => cmd.arg("--no-startup-window"),
+            None => return Err(io::ErrorKind::Unsupported.into()),
+        };
+        let running = start(browser, cmd)?;
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = resident.as_ref().filter(|_| url.is_some()) {
+            resident.expect_window();
+        }
         Ok(Self {
-            running: start(browser, cmd)?,
+            running,
             profile,
+            browser: browser.clone(),
+            resident,
             orders: None,
             playing: Arc::default(),
             blocked: Blocked::default(),
-            block_ads: false,
+            block_ads,
             resting: Arc::default(),
             google: Arc::default(),
         })
@@ -403,7 +458,7 @@ impl Session {
                 }
             }
             if music {
-                cmd.args(["--disable-background-timer-throttling", "--disable-renderer-backgrounding"]);
+                cmd.args(BACKGROUND);
                 // Wayland no deja que una app recupere su ventana minimizada; X11 sí
                 #[cfg(target_os = "linux")]
                 cmd.arg("--ozone-platform=x11");
@@ -437,8 +492,8 @@ impl Session {
             });
             tx
         });
-        Ok(Self { running,
-            profile, orders, playing, blocked, block_ads, resting, google })
+        let browser = browser.clone();
+        Ok(Self { running, profile, browser, resident: None, orders, playing, blocked, block_ads, resting, google })
     }
 
     /// Falso si el navegador no usa DevTools (Firefox): se maneja como un programa.
@@ -456,20 +511,39 @@ impl Session {
         self.order(Order::Input(input));
     }
 
-    pub fn media(&self, action: Media) {
+    /// Falso si no hay nada que manejar.
+    pub fn media(&self, action: Media) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = &self.resident {
+            return resident.media(action);
+        }
         self.order(Order::Media(action));
+        self.controllable()
     }
 
     pub fn blocks_ads(&self) -> bool {
         self.block_ads
     }
 
-    /// Cierra la página y deja el navegador listo para [`Session::open_url`].
-    pub fn park(&self) {
+    /// Cierra la página y deja el navegador listo para [`Session::open_url`]. Falso si no se puede.
+    pub fn park(&mut self) -> bool {
+        if !self.running.is_alive() {
+            return false;
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = &self.resident {
+            // Dos Flatpak no comparten navegador: el segundo no podría pasarle la página al primero
+            return self.browser.launch[0] != "flatpak" && resident.rest();
+        }
         self.order(Order::Park);
+        self.controllable()
     }
 
     pub fn is_resting(&self) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = &self.resident {
+            return resident.is_resting();
+        }
         self.resting.load(Ordering::Relaxed)
     }
 
@@ -479,14 +553,28 @@ impl Session {
     }
 
     pub fn open_url(&self, url: &str) {
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = &self.resident {
+            let mut cmd = kiosk(&self.browser, &self.profile);
+            cmd.args(["--new-window", url]);
+            return resident.hand_over(cmd);
+        }
         self.order(Order::Open(url.into()));
     }
 
     pub fn hide(&self, hidden: bool) {
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = &self.resident {
+            return resident.hide(hidden);
+        }
         self.order(Order::Hide(hidden));
     }
 
     pub fn playing(&self) -> Option<Playing> {
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = &self.resident {
+            return resident.playing();
+        }
         self.playing.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
 
@@ -496,7 +584,12 @@ impl Session {
         blocked.as_ref().filter(|(_, at)| at.elapsed() < ALLOW).map(|(url, _)| host(url).to_owned())
     }
 
+    /// Falso también si el navegador sigue listo, pero alguien cerró la página.
     pub fn is_alive(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        if let Some(resident) = &self.resident {
+            return self.running.is_alive() && (resident.is_resting() || resident.in_use());
+        }
         self.running.is_alive()
     }
 
@@ -535,13 +628,18 @@ async fn endpoint(port_file: &Path) -> Result<String, Error> {
 /// Tiempo para que el navegador guarde el perfil al cerrarse, también en un disco lento.
 const SAVING: Duration = Duration::from_secs(15);
 
+/// Número de proceso con el que se conoce el navegador a sí mismo. Deja en su perfil un enlace
+/// «equipo-pid»; con Flatpak, ese pid es el de dentro del aislamiento: el último de `NSpid`.
+#[cfg(target_os = "linux")]
+pub(crate) fn inner_pid(profile: &Path) -> Option<String> {
+    let lock = fs::read_link(profile.join("SingletonLock")).ok()?;
+    Some(lock.to_str()?.rsplit('-').next()?.to_owned())
+}
+
 /// Navegador principal, sin sus procesos hijos, que está usando este perfil.
 #[cfg(target_os = "linux")]
 fn browser_of(profile: &Path) -> Option<libc::pid_t> {
-    // El navegador deja aquí un enlace «equipo-pid». Con Flatpak, ese pid es el de dentro del
-    // aislamiento: el último de `NSpid`
-    let lock = fs::read_link(profile.join("SingletonLock")).ok()?;
-    let inner = lock.to_str()?.rsplit('-').next()?.to_owned();
+    let inner = inner_pid(profile)?;
     // Chromium reescribe su línea de órdenes y separa los argumentos con espacios, no con ceros
     let ours = format!("--user-data-dir={} ", profile.display());
     fs::read_dir("/proc").ok()?.flatten().find_map(|entry| {
@@ -1258,7 +1356,7 @@ mod tests {
         let launch = std::iter::once(bin).chain(args.map(String::from)).collect();
         let browser = found("Chromium", launch, None);
         for signed_in in [false, true] {
-            let mut session = Session::open_plain(&browser, &dir, true, &url, false).unwrap();
+            let mut session = Session::open_plain(&browser, &dir, true, Some(&url), false).unwrap();
             let sent = timeout(Duration::from_secs(20), seen.recv()).await.unwrap().unwrap();
             assert_eq!(sent, signed_in);
             tokio::time::sleep(Duration::from_secs(1)).await;
@@ -1310,6 +1408,20 @@ mod tests {
         assert!(default.join("Cookies").exists() && !default.join("Sessions").exists());
         let prefs: Value = serde_json::from_slice(&fs::read(default.join("Preferences")).unwrap()).unwrap();
         assert_eq!(prefs, json!({ "a": 1, "profile": { "exit_type": "Normal" } }));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn opens_one_page_at_a_time() {
+        let dir = std::env::temp_dir().join(format!("orvia-one-page-{}", std::process::id()));
+        fs::create_dir_all(dir.join("Default")).unwrap();
+        fs::write(dir.join("Default/Preferences"), r#"{"a":1,"brave":{"b":2}}"#).unwrap();
+        one_page_at_a_time(&dir).unwrap();
+        let prefs: Value = serde_json::from_slice(&fs::read(dir.join("Default/Preferences")).unwrap()).unwrap();
+        assert_eq!(prefs, json!({
+            "a": 1, "brave": { "b": 2, "enable_window_closing_confirm": false }, "session": { "restore_on_startup": 5 }
+        }));
         fs::remove_dir_all(dir).unwrap();
     }
 

@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.9.0 — 2026-12-27
+- En Linux, todas las apps web se abren en Brave normal, como las páginas ancladas: YouTube y las demás dejan
+  iniciar sesión directamente y la recuerdan. Ya no hace falta el modo para iniciar sesión.
+- En las apps web queda solo el bloqueo de anuncios de Brave, sin el de ORVIA ni el cierre de ventanas.
+- Brave sigue abierto en segundo plano entre una app y otra, sin ventanas, y cada una abre solo su página.
+- La música se maneja con el reproductor del sistema, sin intervenir en la página.
+
 ## 0.8.0 — 2026-12-27
 - La sesión iniciada con «Iniciar sesión» se conserva al pulsar «Listo, ya entré»: Brave se cerraba antes de
   guardarla.

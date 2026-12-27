@@ -188,16 +188,37 @@ fn candidates() -> Vec<Browser> {
 
 /// Brave trae desactivado Widevine, que piden Netflix y Spotify. Se activa en el perfil
 /// de ORVIA, no en el personal; el propio navegador lo descarga la primera vez.
-fn enable_widevine(profile: &Path) -> io::Result<()> {
+fn prepare_brave(profile: &Path) -> io::Result<()> {
     let file = profile.join("Local State");
     let mut state: Value =
         fs::read(&file).ok().and_then(|b| serde_json::from_slice(&b).ok()).unwrap_or_else(|| json!({}));
-    if state["brave"]["widevine_opted_in"] != true {
-        if !state["brave"].is_object() {
-            state["brave"] = json!({});
-        }
-        state["brave"]["widevine_opted_in"] = true.into();
+    let before = state.clone();
+    if !state["brave"].is_object() {
+        state["brave"] = json!({});
+    }
+    state["brave"]["widevine_opted_in"] = true.into();
+    // Su aviso de estadísticas ocupa una franja de la TV: se dan por rechazadas
+    state["brave"]["p3a"] = json!({ "enabled": false, "notice_acknowledged": true });
+    if state != before {
         fs::write(file, state.to_string())?;
+    }
+    Ok(())
+}
+
+/// Brave vuelve a abrir las pestañas de la última vez, incluidas las de otras apps: se
+/// acumulaban detrás y podían quedarse con el puntero. Los inicios de sesión no se tocan.
+fn forget_tabs(profile: &Path) -> io::Result<()> {
+    let default = profile.join("Default");
+    let sessions = default.join("Sessions");
+    if sessions.is_dir() {
+        fs::remove_dir_all(sessions)?;
+    }
+    let file = default.join("Preferences");
+    let Ok(bytes) = fs::read(&file) else { return Ok(()) };
+    let Ok(mut prefs) = serde_json::from_slice::<Value>(&bytes) else { return Ok(()) };
+    if prefs["profile"]["exit_type"].as_str().is_some_and(|exit| exit != "Normal") {
+        prefs["profile"]["exit_type"] = "Normal".into();
+        fs::write(file, prefs.to_string())?;
     }
     Ok(())
 }
@@ -242,13 +263,16 @@ impl Session {
         #[cfg(target_os = "linux")]
         close_leftover(&profile);
         if browser.name == "Brave" {
-            enable_widevine(&profile)?;
+            prepare_brave(&profile)?;
         }
         let mut cmd = command(&browser.launch[0]);
         cmd.args(&browser.launch[1..]);
         let port_file = profile.join("DevToolsActivePort");
         if browser.chromium {
             let _ = fs::remove_file(&port_file);
+            if let Err(e) = forget_tabs(&profile) {
+                tracing::warn!("pestañas anteriores: {e}");
+            }
             cmd.arg(format!("--user-data-dir={}", profile.display())).args([
                 "--remote-debugging-port=0", // solo escucha en este equipo
                 "--no-first-run",
@@ -965,13 +989,29 @@ mod tests {
     }
 
     #[test]
+    fn forgets_old_tabs_only() {
+        let dir = std::env::temp_dir().join(format!("orvia-tabs-{}", std::process::id()));
+        let default = dir.join("Default");
+        forget_tabs(&dir).unwrap(); // perfil nuevo
+        fs::create_dir_all(default.join("Sessions")).unwrap();
+        fs::write(default.join("Cookies"), "x").unwrap();
+        fs::write(default.join("Preferences"), r#"{"a":1,"profile":{"exit_type":"Crashed"}}"#).unwrap();
+        forget_tabs(&dir).unwrap();
+        assert!(default.join("Cookies").exists() && !default.join("Sessions").exists());
+        let prefs: Value = serde_json::from_slice(&fs::read(default.join("Preferences")).unwrap()).unwrap();
+        assert_eq!(prefs, json!({ "a": 1, "profile": { "exit_type": "Normal" } }));
+        fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
     fn widevine_keeps_other_settings() {
         let dir = std::env::temp_dir().join(format!("orvia-widevine-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         fs::write(dir.join("Local State"), r#"{"brave":{"x":1},"y":2}"#).unwrap();
-        enable_widevine(&dir).unwrap();
+        prepare_brave(&dir).unwrap();
         let state: Value = serde_json::from_slice(&fs::read(dir.join("Local State")).unwrap()).unwrap();
-        assert_eq!(state, json!({ "brave": { "x": 1, "widevine_opted_in": true }, "y": 2 }));
+        assert_eq!(state, json!({ "y": 2, "brave": { "x": 1, "widevine_opted_in": true,
+            "p3a": { "enabled": false, "notice_acknowledged": true } } }));
         fs::remove_dir_all(dir).unwrap();
     }
 

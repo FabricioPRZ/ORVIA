@@ -1379,7 +1379,7 @@ mod tests {
     #[tokio::test(flavor = "multi_thread")]
     #[ignore = "necesita un navegador y un escritorio"]
     async fn windows_keeps_the_session_and_controls_the_music() {
-        const PAGE: &str = "<!doctype html><title>prueba</title><audio loop></audio><script>
+        const PAGE: &str = "<!doctype html><title>Cancion - prueba</title><audio loop></audio><script>
             const n = 8000 * 20, b = new DataView(new ArrayBuffer(44 + n));
             const s = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
             s(0, 'RIFF'); b.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true);
@@ -1404,9 +1404,10 @@ mod tests {
                 if request.starts_with("GET / ") {
                     let _ = tx.send(request.contains("sesion=1"));
                 }
+                let page = if request.starts_with("GET /otra") { PAGE.replace("Cancion", "Ajena") } else { PAGE.into() };
                 let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
                     Set-Cookie: sesion=1; Max-Age=999999; HttpOnly\r\nContent-Length: {}\r\n\
-                    Connection: close\r\n\r\n{PAGE}", PAGE.len()).as_bytes()).await;
+                    Connection: close\r\n\r\n{page}", page.len()).as_bytes()).await;
             }
         });
         let dir = std::env::temp_dir().join(format!("orvia-windows-{}", std::process::id()));
@@ -1445,7 +1446,27 @@ mod tests {
             println!("cerrado en {:?}", start.elapsed());
             assert!(start.elapsed() < SAVING, "hubo que forzar el cierre");
         }
+        // Con otro perfil sonando a la vez, cada uno maneja lo suyo
+        let other_dir = dir.with_extension("otra");
+        let other_url = format!("{url}otra");
+        let mut other = Session::open_plain(&browser, &other_dir, true, Some(&other_url), true).unwrap();
+        until(&other, Some(true)).await;
+        let mut own = Session::open_plain(&browser, &dir, true, Some(&url), true).unwrap();
+        until(&own, Some(true)).await;
+        println!("reproductores: {:?}", crate::desk::players());
+        assert_eq!(own.playing().unwrap().title, "Cancion");
+        assert_eq!(other.playing().unwrap().title, "Ajena");
+        assert!(own.media(Media::Pause));
+        until(&own, Some(false)).await;
+        assert!(other.playing().unwrap().playing);
+        tokio::task::spawn_blocking(move || {
+            own.close();
+            other.close();
+        })
+        .await
+        .unwrap();
         let _ = fs::remove_dir_all(dir);
+        let _ = fs::remove_dir_all(other_dir);
     }
 
     #[cfg(target_os = "linux")]

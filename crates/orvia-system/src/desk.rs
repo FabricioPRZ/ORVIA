@@ -18,14 +18,15 @@ use windows::{
     Win32::{
         Foundation::{CloseHandle, HWND, LPARAM, WAIT_OBJECT_0, WPARAM},
         System::Threading::{
-            OpenProcess, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, TerminateProcess, WaitForSingleObject,
+            OpenProcess, PROCESS_NAME_WIN32, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+            PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
         },
         UI::WindowsAndMessaging::{
-            EnumWindows, FindWindowExW, GetWindowThreadProcessId, HWND_MESSAGE, IsWindowVisible, PostMessageW,
+            EnumWindows, FindWindowExW, GetWindowTextW, GetWindowThreadProcessId, HWND_MESSAGE, IsWindowVisible, PostMessageW,
             SW_MINIMIZE, SW_RESTORE, SetForegroundWindow, ShowWindowAsync, WM_CLOSE,
         },
     },
-    core::{BOOL, PCWSTR, w},
+    core::{BOOL, PCWSTR, PWSTR, w},
 };
 
 /// Proceso principal del navegador que usa este perfil. Chromium crea una ventana invisible con la
@@ -40,6 +41,48 @@ fn browser_of(profile: &Path) -> Option<u32> {
         GetWindowThreadProcessId(window, Some(&mut pid));
     }
     (pid != 0).then_some(pid)
+}
+
+/// Programa de un proceso, en minúsculas y sin extensión: `brave`, `chrome`, `msedge`.
+fn program(pid: u32) -> Option<String> {
+    let mut path = [0; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: `length` es el tamaño de `path`, y el proceso se cierra con el identificador abierto aquí
+    unsafe {
+        let process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let read =
+            QueryFullProcessImageNameW(process, PROCESS_NAME_WIN32, PWSTR(path.as_mut_ptr()), &mut length);
+        let _ = CloseHandle(process);
+        read.ok()?;
+    }
+    let path = PathBuf::from(String::from_utf16_lossy(&path[..length as usize]));
+    Some(path.file_stem()?.to_string_lossy().to_lowercase())
+}
+
+/// Si hay abierto otro perfil del mismo navegador, de ORVIA o de quien use el equipo.
+fn has_company(own: u32, name: &str) -> bool {
+    let mut last = None;
+    loop {
+        let mut pid = 0;
+        // SAFETY: recorre las ventanas invisibles y solo pregunta de qué proceso son
+        unsafe {
+            let Ok(window) = FindWindowExW(Some(HWND_MESSAGE), last, w!("Chrome_MessageWindow"), None) else {
+                return false;
+            };
+            GetWindowThreadProcessId(window, Some(&mut pid));
+            last = Some(window);
+        }
+        if pid != own && program(pid).as_deref() == Some(name) {
+            return true;
+        }
+    }
+}
+
+fn title_of(window: HWND) -> String {
+    let mut text = [0; 512];
+    // SAFETY: Windows escribe como mucho lo que mide `text`
+    let length = unsafe { GetWindowTextW(window, &mut text) };
+    String::from_utf16_lossy(&text[..length.max(0) as usize])
 }
 
 /// Ventanas a la vista o minimizadas de un proceso.
@@ -96,11 +139,13 @@ pub(crate) struct Resident {
     profile: PathBuf,
     /// Título y su portada ya convertida.
     art: Mutex<(String, String)>,
+    /// Última canción que se supo que era de este perfil.
+    last: Mutex<String>,
 }
 
 impl Resident {
     pub fn new(profile: PathBuf) -> Arc<Self> {
-        Arc::new(Self { profile, art: Mutex::default() })
+        Arc::new(Self { profile, art: Mutex::default(), last: Mutex::default() })
     }
 
     pub fn hide(&self, hidden: bool) {
@@ -116,12 +161,43 @@ impl Resident {
         }
     }
 
+    /// Reproductor de este perfil. Windows solo dice de qué navegador es cada uno, no de qué perfil: si
+    /// hay otro abierto, se reconoce por la canción, que las páginas de música ponen en su título.
+    fn player(&self) -> windows::core::Result<Option<Player>> {
+        let Some(pid) = browser_of(&self.profile) else { return Ok(None) };
+        let Some(name) = program(pid) else { return Ok(None) };
+        let shared = has_company(pid, &name);
+        let titles: Vec<String> = windows_of(pid).into_iter().map(title_of).collect();
+        let mut last = self.last.lock().unwrap_or_else(|e| e.into_inner());
+        let mut paused = None; // al pausar, algunas páginas quitan la canción del título
+        for session in Manager::RequestAsync()?.get()?.GetSessions()? {
+            if !session.SourceAppUserModelId()?.to_string().to_lowercase().contains(&name) {
+                continue;
+            }
+            if !shared {
+                return Ok(Some(session));
+            }
+            let song = session.TryGetMediaPropertiesAsync()?.get()?.Title()?.to_string();
+            if song.is_empty() {
+                continue;
+            }
+            if titles.iter().any(|title| title.contains(&song)) {
+                *last = song;
+                return Ok(Some(session));
+            }
+            if song == *last {
+                paused = Some(session);
+            }
+        }
+        Ok(paused)
+    }
+
     pub fn playing(&self) -> Option<Playing> {
         apart(|| self.try_playing().ok().flatten())
     }
 
     fn try_playing(&self) -> windows::core::Result<Option<Playing>> {
-        let Some(player) = player(&self.profile)? else { return Ok(None) };
+        let Some(player) = self.player()? else { return Ok(None) };
         let info = player.TryGetMediaPropertiesAsync()?.get()?;
         let title = info.Title()?.to_string();
         if title.is_empty() {
@@ -144,7 +220,7 @@ impl Resident {
     /// Falso si no hay nada que manejar.
     pub fn media(&self, action: Media) -> bool {
         apart(|| {
-            let Ok(Some(player)) = player(&self.profile) else { return false };
+            let Ok(Some(player)) = self.player() else { return false };
             let sent = match action {
                 Media::Toggle => player.TryTogglePlayPauseAsync(),
                 Media::Pause => player.TryPauseAsync(),
@@ -171,27 +247,6 @@ fn artwork(
     reader.ReadBytes(&mut image)?;
     let kind = if image.starts_with(b"\xff\xd8") { "jpeg" } else { "png" };
     Ok(format!("data:image/{kind};base64,{}", STANDARD.encode(image)))
-}
-
-/// Reproductor del navegador de este perfil. Windows lo identifica con el navegador y, si no es la
-/// predeterminada, también con la carpeta del perfil, sin signos: `Brave.bravemusic.Default`.
-fn player(profile: &Path) -> windows::core::Result<Option<Player>> {
-    let folder: String = profile
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .chars()
-        .filter(char::is_ascii_alphanumeric)
-        .collect();
-    let own = format!(".{}.", folder.to_lowercase());
-    for session in Manager::RequestAsync()?.get()?.GetSessions()? {
-        let id = session.SourceAppUserModelId()?.to_string();
-        tracing::debug!("reproductor: {id}");
-        if format!("{}.", id.to_lowercase()).contains(&own) {
-            return Ok(Some(session));
-        }
-    }
-    Ok(None)
 }
 
 /// Identificadores de todos los reproductores, para las pruebas.

@@ -61,7 +61,9 @@ Descarga el archivo de la [última versión](https://github.com/FabricioPRZ/ORVI
 | Windows 10 y 11 | `.exe` (recomendado) o `.msi` | No está firmado: en el aviso de SmartScreen, «Más información › Ejecutar de todas formas» |
 | macOS | `.dmg` | No está firmado por Apple: la primera vez, Ajustes › Privacidad y seguridad › Abrir igualmente |
 
-Aquí Ajustes › Buscar actualizaciones solo avisa y abre la descarga: instala el archivo nuevo encima.
+**Actualizar:** en Windows, Ajustes › Buscar actualizaciones lo hace todo. Con el `.exe` no pide nada; con el
+`.msi`, Windows pide confirmar cada vez. En macOS, Fedora y con el AppImage solo abre la descarga: instala el
+archivo nuevo encima.
 
 **Brave:** el `.exe` de Windows lo instala con `winget` si falta. Con el `.msi`, en macOS, en Fedora
 y con el AppImage hay que instalarlo a mano desde [brave.com](https://brave.com/download/).

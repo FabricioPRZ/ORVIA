@@ -91,12 +91,12 @@ pub struct Browser {
 
 pub struct Session {
     running: Running,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     profile: PathBuf,
     /// Para abrir más páginas en el mismo navegador.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
     browser: Browser,
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     resident: Option<Arc<Resident>>,
     orders: Option<mpsc::UnboundedSender<Order>>,
     playing: Arc<Mutex<Option<Playing>>>,
@@ -295,16 +295,18 @@ fn free_memory() -> Option<u64> {
 }
 
 /// El escritorio deja a ORVIA manejar las ventanas del navegador. Wayland no lo permite, y en
-/// Windows y macOS está sin probar.
+/// macOS está sin probar.
 pub fn has_windows() -> bool {
-    cfg!(target_os = "linux")
-        && std::env::var_os("DISPLAY").is_some()
-        && std::env::var_os("WAYLAND_DISPLAY").is_none()
+    cfg!(windows)
+        || cfg!(target_os = "linux")
+            && std::env::var_os("DISPLAY").is_some()
+            && std::env::var_os("WAYLAND_DISPLAY").is_none()
 }
 
 /// Vale la pena dejar el navegador abierto entre apps.
 pub fn can_park() -> bool {
-    has_windows()
+    cfg!(target_os = "linux")
+        && has_windows()
         && free_memory().is_some_and(|mb| mb > 1500)
 }
 
@@ -342,6 +344,8 @@ fn profile_for(browser: &Browser, data_dir: &Path, music: bool) -> io::Result<Pa
     fs::create_dir_all(&profile)?;
     #[cfg(target_os = "linux")]
     close_profile(&profile);
+    #[cfg(windows)]
+    crate::desk::close_profile(&profile, SAVING);
     if browser.name == "Brave" {
         prepare_brave(&profile)?;
     }
@@ -394,7 +398,9 @@ impl Session {
         }
         #[cfg(target_os = "linux")]
         let resident = Resident::new(profile.clone()).filter(|_| browser.chromium);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        let resident = browser.chromium.then(|| Resident::new(profile.clone()));
+        #[cfg(target_os = "macos")]
         let resident = None;
         let mut cmd = kiosk(browser, &profile);
         #[cfg(target_os = "linux")]
@@ -409,7 +415,7 @@ impl Session {
         }
         match url {
             Some(url) => cmd.arg(url),
-            None if resident.is_some() => cmd.arg("--no-startup-window"),
+            None if cfg!(target_os = "linux") && resident.is_some() => cmd.arg("--no-startup-window"),
             None => return Err(io::ErrorKind::Unsupported.into()),
         };
         let running = start(browser, cmd)?;
@@ -513,7 +519,7 @@ impl Session {
 
     /// Falso si no hay nada que manejar.
     pub fn media(&self, action: Media) -> bool {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(resident) = &self.resident {
             return resident.media(action);
         }
@@ -563,7 +569,7 @@ impl Session {
     }
 
     pub fn hide(&self, hidden: bool) {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(resident) = &self.resident {
             return resident.hide(hidden);
         }
@@ -571,7 +577,7 @@ impl Session {
     }
 
     pub fn playing(&self) -> Option<Playing> {
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", windows))]
         if let Some(resident) = &self.resident {
             return resident.playing();
         }
@@ -606,7 +612,9 @@ impl Session {
         // de guardar las cookies y se pierde la sesión recién iniciada
         #[cfg(target_os = "linux")]
         close_profile(&self.profile);
-        #[cfg(not(target_os = "linux"))]
+        #[cfg(windows)]
+        crate::desk::close_profile(&self.profile, SAVING);
+        #[cfg(target_os = "macos")]
         self.running.ask_to_close(SAVING);
         self.running.close();
     }
@@ -1363,6 +1371,81 @@ mod tests {
             tokio::task::spawn_blocking(move || session.close()).await.unwrap();
         }
         fs::remove_dir_all(dir).unwrap();
+    }
+
+    /// Con el navegador instalado, a la vista y dos veces seguidas: la cookie recién recibida sigue ahí,
+    /// y la música se maneja y se esconde sin tocar la página. `cargo test windows_ -- --ignored`.
+    #[cfg(windows)]
+    #[tokio::test(flavor = "multi_thread")]
+    #[ignore = "necesita un navegador y un escritorio"]
+    async fn windows_keeps_the_session_and_controls_the_music() {
+        const PAGE: &str = "<!doctype html><title>prueba</title><audio loop></audio><script>
+            const n = 8000 * 20, b = new DataView(new ArrayBuffer(44 + n));
+            const s = (o, t) => [...t].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+            s(0, 'RIFF'); b.setUint32(4, 36 + n, true); s(8, 'WAVEfmt '); b.setUint32(16, 16, true);
+            b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, 8000, true);
+            b.setUint32(28, 8000, true); b.setUint16(32, 1, true); b.setUint16(34, 8, true);
+            s(36, 'data'); b.setUint32(40, n, true);
+            for (let i = 0; i < n; i++) b.setUint8(44 + i, 128 + 60 * Math.sin(i / 3));
+            const a = document.querySelector('audio');
+            a.src = URL.createObjectURL(new Blob([b.buffer], { type: 'audio/wav' }));
+            navigator.mediaSession.metadata = new MediaMetadata({ title: 'Cancion', artist: 'Artista' });
+            a.play();
+        </script>";
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let (tx, mut seen) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            use tokio::io::{AsyncReadExt, AsyncWriteExt};
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let mut buf = vec![0; 8192];
+                let n = stream.read(&mut buf).await.unwrap_or(0);
+                let request = String::from_utf8_lossy(&buf[..n]).into_owned();
+                if request.starts_with("GET / ") {
+                    let _ = tx.send(request.contains("sesion=1"));
+                }
+                let _ = stream.write_all(format!("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n\
+                    Set-Cookie: sesion=1; Max-Age=999999; HttpOnly\r\nContent-Length: {}\r\n\
+                    Connection: close\r\n\r\n{PAGE}", PAGE.len()).as_bytes()).await;
+            }
+        });
+        let dir = std::env::temp_dir().join(format!("orvia-windows-{}", std::process::id()));
+        let mut browser = detect().expect("no hay navegador");
+        browser.launch.push("--autoplay-policy=no-user-gesture-required".into());
+        println!("navegador: {}", browser.name);
+        let until = async |session: &Session, wanted: Option<bool>| {
+            for _ in 0..60 {
+                if session.playing().map(|p| p.playing) == wanted {
+                    return;
+                }
+                tokio::time::sleep(Duration::from_millis(500)).await;
+            }
+            panic!("se esperaba {wanted:?}: {:?}, reproductores {:?}", session.playing(), crate::desk::players());
+        };
+        for signed_in in [false, true] {
+            let mut session = Session::open_plain(&browser, &dir, true, Some(&url), true).unwrap();
+            let sent = timeout(Duration::from_secs(60), seen.recv()).await.unwrap().unwrap();
+            assert_eq!(sent, signed_in);
+            until(&session, Some(true)).await;
+            println!("reproductores: {:?}", crate::desk::players());
+            assert_eq!(session.playing().unwrap().title, "Cancion");
+            session.hide(true);
+            assert!(session.media(Media::Pause));
+            until(&session, Some(false)).await;
+            assert!(session.media(Media::Toggle));
+            until(&session, Some(true)).await;
+            session.hide(false);
+            assert!(session.is_alive());
+            let start = Instant::now();
+            let ended = tokio::task::spawn_blocking(move || {
+                session.close();
+                !session.is_alive()
+            });
+            assert!(ended.await.unwrap());
+            println!("cerrado en {:?}", start.elapsed());
+            assert!(start.elapsed() < SAVING, "hubo que forzar el cierre");
+        }
+        let _ = fs::remove_dir_all(dir);
     }
 
     #[cfg(target_os = "linux")]

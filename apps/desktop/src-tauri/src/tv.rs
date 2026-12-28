@@ -712,23 +712,44 @@ pub fn media(tv: tauri::State<SharedTv>, action: Media) {
     tv.media(action);
 }
 
+fn package() -> update::Package {
+    use tauri::utils::{config::BundleType, platform::bundle_type};
+    match bundle_type() {
+        Some(BundleType::Nsis) => update::Package::Setup,
+        Some(BundleType::Msi) => update::Package::Msi,
+        _ => update::Package::Other,
+    }
+}
+
 /// Verdadero si ORVIA puede actualizarse sola; si no, se ofrece la descarga.
 #[tauri::command]
 pub fn can_update() -> bool {
-    update::managed()
+    update::managed(package())
+}
+
+fn update_failed(e: std::io::Error) -> String {
+    tracing::warn!("actualizar: {e}");
+    "No se pudo actualizar. Revisa la conexión y vuelve a intentarlo.".into()
 }
 
 /// Instala la versión nueva y reinicia ORVIA.
 #[tauri::command]
 pub async fn install_update(app: AppHandle) -> Result<(), String> {
-    run(app, |tv| {
-        update::install().map_err(|e| {
-            tracing::warn!("actualizar: {e}");
-            "No se pudo actualizar. Revisa la conexión y vuelve a intentarlo.".to_owned()
-        })?;
+    #[cfg(not(windows))]
+    let install = |tv: SharedTv| {
+        update::install().map_err(update_failed)?;
         tv.app.restart()
-    })
-    .await?
+    };
+    #[cfg(windows)]
+    let install = |tv: SharedTv| {
+        let installer = update::download(package()).map_err(update_failed)?;
+        // El instalador cierra ORVIA a la fuerza: antes se guarda y se cierra lo que esté abierto
+        tv.close_all();
+        installer.run().map_err(update_failed)?;
+        tv.app.exit(0);
+        Ok(())
+    };
+    run(app, install).await?
 }
 
 #[tauri::command]

@@ -38,12 +38,16 @@ lo maneja con ratón y teclado virtuales.
 página con `--new-window`. `windows.rs` encuentra sus ventanas por el perfil, que va en `WM_CLASS`, y las cierra,
 minimiza o pone a pantalla completa. En Wayland, cada app abre y cierra su propio navegador.
 
-**Modo de reserva.** Sin permiso para el ratón virtual, o con la música en Wayland, Windows y macOS, se usa
+**Modo de reserva.** Sin permiso para el ratón virtual, o con la música en Wayland y macOS, se usa
 `Session::open`, que maneja la página con DevTools, solo en el propio equipo. Dibuja el cursor con
 `Overlay.highlightQuad` (`Page::cursor` compensa el zoom y la escala), recupera las páginas trabadas y carga la
 extensión de anuncios. Para entrar con Google cambia un momento a `open_plain`.
 
-**Cerrar.** `SIGTERM` va solo al proceso principal: si lo reciben también sus hijos, se pierden las cookies recientes.
+**Windows.** `desk.rs` encuentra el Brave de cada perfil por su ventana invisible `Chrome_MessageWindow`, lo cierra con
+`WM_CLOSE` esperando a que termine y maneja la música con el reproductor del sistema (SMTC). `update.rs` descarga el
+mismo tipo de instalador con el que se instaló, comprueba su SHA-256, lo abre y cierra ORVIA.
+
+**Cerrar.** En Linux, `SIGTERM` va solo al proceso principal: si lo reciben también sus hijos, se pierden las cookies recientes.
 
 **Programas.** Reciben ratón y teclado virtuales: `uinput` en Linux y `enigo` en Windows y macOS.
 

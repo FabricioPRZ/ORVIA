@@ -6,7 +6,7 @@
 - [ ] La [guía de equipos](EQUIPO.md), con más componentes, cables y televisores.
 - [ ] Buscadores de los servicios y páginas ancladas reales, con internet.
 - [ ] Netflix, Spotify y YouTube en Brave normal, con cuenta.
-- [ ] Uso en Windows, incluida la instalación de Brave con `winget`.
+- [ ] Uso en Windows con cuentas reales, la actualización con el `.msi` y la instalación de Brave con `winget`.
 - [ ] Uso en macOS.
 - [ ] Medir de nuevo memoria, CPU y arranque; las cifras actuales son de la v0.1.0.
 

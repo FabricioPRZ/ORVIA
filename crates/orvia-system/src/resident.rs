@@ -4,7 +4,9 @@
 pub(crate) use linux::Resident;
 
 /// Fuera de Linux cada app abre y cierra su propio navegador.
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+pub(crate) use crate::desk::Resident;
+#[cfg(target_os = "macos")]
 pub(crate) enum Resident {}
 
 #[cfg(target_os = "linux")]

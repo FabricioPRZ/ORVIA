@@ -1,5 +1,12 @@
 # Cambios
 
+## 0.10.0 — 2026-12-28
+- En Windows, ORVIA se actualiza sola desde Ajustes: descarga la versión nueva, la comprueba, la instala y se
+  vuelve a abrir. Con el `.exe` no pide permisos; con el `.msi`, Windows pide confirmar.
+- En Windows, la música también se abre en Brave normal: Spotify y las demás dejan iniciar sesión.
+- En Windows, Brave se cierra esperando a que guarde el perfil, para no perder la sesión recién iniciada, y un
+  Brave que quedó abierto de antes ya no deja al teléfono sin control.
+
 ## 0.9.0 — 2026-12-27
 - En Linux, todas las apps web se abren en Brave normal, como las páginas ancladas: YouTube y las demás dejan
   iniciar sesión directamente y la recuerdan. Ya no hace falta el modo para iniciar sesión.

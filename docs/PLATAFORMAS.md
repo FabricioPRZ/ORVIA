@@ -13,7 +13,7 @@
 | Instalar programas desde el teléfono | Con Flatpak | No | No |
 | Cambiar el Wi-Fi y crear una red propia | Con NetworkManager | No | No |
 | Instalar Brave si falta | Con `install.sh` | Con el `.exe` | No |
-| Actualizar | Desde Ajustes o con apt | A mano; Ajustes avisa | A mano; Ajustes avisa |
+| Actualizar | Desde Ajustes o con apt | Desde Ajustes | A mano; Ajustes avisa |
 | Entrar sin contraseña y abrir ORVIA | Con `orvia-tv`, en Debian y Ubuntu | No | No |
 
 La tabla describe lo que está programado. Lo que se ha comprobado es esto:
@@ -32,6 +32,7 @@ La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 | Modo para iniciar sesión (solo de reserva) | Probado en Linux con una página de prueba; falta con Google |
 | Netflix, Spotify y otras con cuenta | Sin probar de forma sistemática |
 | Cambio de Wi-Fi y red propia | Probados con una red simulada; falta una tarjeta real |
+| Windows: actualizar desde el instalador, sesión y música | Se prueban en GitHub en cada cambio, con Brave y una página de prueba; falta con cuentas reales |
 | Uso diario en Windows y macOS | Sin probar |
 
 ## Mediciones de la v0.1.0

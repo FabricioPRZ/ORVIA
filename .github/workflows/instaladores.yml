@@ -44,10 +44,18 @@ jobs:
       - run: npm run build
         working-directory: apps/desktop
       - run: cargo test --workspace --locked --no-fail-fast
+      - if: matrix.name == 'windows'
+        run: |
+          choco install brave -y --no-progress
+          cargo test -p orvia-system --locked -- --ignored --nocapture --test-threads=1 windows_ published
       - run: npx tauri build ${{ matrix.args }}
         working-directory: apps/desktop
         env:
           APPIMAGE_EXTRACT_AND_RUN: 1
+      # En un Windows de verdad: la sesión se conserva, la música se maneja y ORVIA se actualiza sola
+      - if: matrix.name == 'windows'
+        shell: pwsh
+        run: .github/probar-actualizacion.ps1
       - uses: actions/upload-artifact@v4
         with:
           name: orvia-${{ matrix.name }}

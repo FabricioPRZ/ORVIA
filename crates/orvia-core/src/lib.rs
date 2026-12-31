@@ -1,9 +1,14 @@
 mod catalog;
 mod home;
 mod platform;
+mod profile;
 
 pub use catalog::{CatalogEntry, Kind, catalog};
-pub use home::{App, City, ClockCity, Countdown, Home, Size, Target, Task, Widget, WidgetKind};
+pub use home::{
+    App, City, ClockCity, Countdown, Effect, Home, LEAGUES, Scene, Shape, Size, Style, Target, Task, Team, Widget,
+    WidgetKind, text_ok,
+};
+pub use profile::{Profile, Profiles, Recent};
 pub use platform::Platform;
 use serde::{Deserialize, Serialize};
 

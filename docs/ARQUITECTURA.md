@@ -63,6 +63,13 @@ quedan menos de 600 MB libres, se cierra.
 perfil. Solo se usa en el modo de reserva, que además cierra las ventanas de otros sitios. En los demás casos
 bloquean los escudos de Brave.
 
+**Perfiles y escenas.** Cada perfil guarda su inicio, sus recientes y su fondo; el primero usa las claves de siempre.
+Una escena se pone encima del inicio sin cambiarlo: la TV y el teléfono dibujan la escena activa, si hay una.
+
+**Noticias y deportes.** `feeds.rs` pide titulares al RSS de búsqueda de Google Noticias, cada 25 minutos, y resultados
+al marcador público de ESPN, cada 30 minutos o cada 2 si un equipo está jugando. El marcador no está documentado: si
+cambia, el widget avisa y lo demás sigue igual. Google ofrece su RSS solo para uso personal y no comercial.
+
 **Red.** Un hilo consulta `nmcli` cada 3 segundos. Si no hay conexión enciende el Wi-Fi y, si hace
 falta, crea la red propia. Al cambiar la dirección de la TV, el control se reinicia en la nueva.
 
@@ -78,7 +85,13 @@ En `http://<dirección de la TV>:8787`:
 | `/ws` | WebSocket | Órdenes del control y avisos de cambio |
 | `/api/state` | GET | Estado completo |
 | `/api/home` | PUT | Guarda apps, widgets, ciudad, nota y cuenta atrás |
-| `/api/launch` | POST | Abre una app: `{"id"}`. Con `url:` delante, una dirección |
+| `/api/launch` | POST | Abre una app: `{"id"}`. Con `url:` delante, una dirección. `name` es el nombre en «Seguir viendo» |
+| `/api/recents` | DELETE | Borra «Seguir viendo» |
+| `/api/profiles` | POST | Crea, elige, renombra o borra un perfil |
+| `/api/scene` | POST | Pone una escena o la quita |
+| `/api/countdown` | POST | Prueba la cuenta regresiva en la TV |
+| `/show`, `/api/show`, `/api/show/keep` | POST, DELETE, POST | Envía una foto en JPEG, termina, o guarda las enviadas |
+| `/api/leagues`, `/api/teams?league=` | GET | Ligas y equipos del widget Deportes |
 | `/api/media` | POST, DELETE | Controla la música: `{"action"}`; o la cierra |
 | `/api/wallpaper` | POST | Elige un fondo incluido: `{"id"}` |
 | `/api/sign-in` | POST | Entra en el modo para iniciar sesión o sale de él: `{"on"}` |
@@ -90,7 +103,7 @@ En `http://<dirección de la TV>:8787`:
 | `/wallpapers`, `/wallpapers/{id}` | GET | Fondos incluidos |
 | `/photos`, `/photos/{id}` | GET, POST, DELETE | Fotos del widget, en JPEG |
 
-Las imágenes pueden pesar hasta 8 MB. Las órdenes de `/ws` son los valores de `Input`, en
+Las fotos enviadas a la TV quedan solo en memoria, hasta 40. Las imágenes pueden pesar hasta 8 MB. Las órdenes de `/ws` son los valores de `Input`, en
 `crates/orvia-system/src/browser.rs`.
 
 ## Seguridad y privacidad
@@ -104,5 +117,6 @@ limita lo que se puede pedir:
 - Las páginas ancladas deben empezar por `http://` o `https://`, y todo se valida antes de guardar.
 - La red local va sin cifrar (HTTP): la contraseña del Wi-Fi que envía el teléfono podría leerla
   alguien conectado a esa red. ORVIA no la guarda ni la registra; la conserva NetworkManager.
-- No hay telemetría. ORVIA consulta Open-Meteo para el clima, con la ciudad elegida. El navegador se
+- No hay telemetría. ORVIA consulta Open-Meteo para el clima, con la ciudad elegida; Google Noticias, con tus temas; y
+  ESPN, con las ligas de tus equipos. El navegador se
   conecta a las páginas que abras y a sus propios servicios.

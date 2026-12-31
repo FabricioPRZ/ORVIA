@@ -98,13 +98,21 @@ export function useAdaptiveGlass(wallpaper: string) {
   }, [wallpaper]);
 
   // Sin dependencias: los widgets cambian de sitio con cada edición
-  useEffect(apply);
+  const sizes = useRef<ResizeObserver | null>(null);
+  useEffect(() => {
+    apply();
+    // Un widget también crece solo, al llegar sus datos
+    sizes.current ??= new ResizeObserver(apply);
+    for (const el of document.querySelectorAll(".glass")) sizes.current.observe(el);
+  });
   useEffect(() => {
     // Un widget o panel que acaba de moverse
     const settle = (e: Event) => { if ((e.target as Element).matches?.(".glass")) apply(); };
     window.addEventListener("transitionend", settle);
     window.addEventListener("animationend", settle);
     return () => {
+      sizes.current?.disconnect();
+      sizes.current = null;
       window.removeEventListener("transitionend", settle);
       window.removeEventListener("animationend", settle);
     };

@@ -1,22 +1,18 @@
-use crate::{Database, DbError};
+use crate::{Database, DbError, profile::key};
 use orvia_core::Home;
-use rusqlite::OptionalExtension;
 
 impl Database {
+    /// Lo que se ve en la TV con el perfil en uso.
     pub fn home(&self) -> Result<Home, DbError> {
-        let sql = "SELECT value FROM settings WHERE key = 'home'";
-        let value: Option<String> = self.conn.query_row(sql, [], |r| r.get(0)).optional()?;
-        // Un valor ilegible vuelve al inicio por defecto en vez de impedir el arranque
-        Ok(value.and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default())
+        self.home_of(self.profiles()?.active)
+    }
+
+    pub fn home_of(&self, profile: u64) -> Result<Home, DbError> {
+        Ok(self.read(&key("home", profile))?.unwrap_or_default())
     }
 
     pub fn save_home(&self, home: &Home) -> Result<(), DbError> {
-        self.conn.execute(
-            "INSERT INTO settings (key, value) VALUES ('home', ?1)
-             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
-            [serde_json::to_string(home)?],
-        )?;
-        Ok(())
+        self.write(&key("home", self.profiles()?.active), home)
     }
 }
 

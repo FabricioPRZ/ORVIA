@@ -17,6 +17,12 @@
 
 <main>
 <section id="control">
+  <div id="who" class="chips" role="group" aria-label="Perfil" hidden></div>
+  <div id="showing" class="card" hidden>
+    <b></b>
+    <div class="trio"><button data-c="left">Anterior</button><button data-c="right">Siguiente</button><button id="endshow" class="main">Terminar</button></div>
+    <button id="keep" class="wide">Guardarlas en la TV</button>
+  </div>
   <div id="open" class="row card" hidden><span></span><button id="signin">Iniciar sesión</button><button data-c="home" id="close">Cerrar</button></div>
   <div id="google" class="card" hidden><b>¿Vas a entrar con Google?</b><p>Google no lo permite mientras ORVIA controla la página. Cambia al modo para iniciar sesión, entra con tu cuenta y pulsa «Listo». Solo hace falta una vez.</p><button class="main" data-signin>Iniciar sesión</button></div>
   <div id="signing" class="card" hidden><b>Modo para iniciar sesión</b><p>Entra con tu cuenta en la TV, con el panel táctil y el teclado de aquí. Cuando termines, pulsa «Listo».</p><button class="main" id="signed">Listo, ya entré</button></div>
@@ -47,11 +53,43 @@
   <form id="type" hidden><input name="text" maxlength="200" placeholder="Escribir en la TV" autocomplete="off" autocapitalize="none" enterkeyhint="send"><button>Enviar</button><button type="button" data-c="backspace" aria-label="Borrar">⌫</button><button type="button" data-c="select" aria-label="Intro">↵</button></form>
 
   <h2>Buscar</h2>
-  <form id="find"><input name="q" type="search" maxlength="490" placeholder="Película, video o enlace" autocomplete="off" enterkeyhint="search" required><button id="go">Abrir</button></form>
+  <form id="find"><input name="q" type="search" maxlength="490" placeholder="Película, video o enlace" autocomplete="off" enterkeyhint="search" required><button type="button" id="dictate" aria-label="Dictar"><svg viewBox="0 0 24 24"><path d="M12 3.5a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0v-5a3 3 0 0 1 3-3ZM5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></button><button id="go">Abrir</button></form>
+  <p id="dictation" class="hint" hidden>Pulsa el micrófono de tu teclado y di qué quieres ver.</p>
   <div id="where" class="chips" hidden></div>
+
+  <div id="again" hidden><h2>Seguir viendo</h2><div id="recents" class="list"></div><button id="forget" class="wide">Borrar la lista</button></div>
 
   <h2>Abrir en la TV</h2>
   <div id="launch" class="grid"></div>
+</section>
+
+<section id="moments" hidden>
+  <h2>Escenas</h2>
+  <p class="hint">Un toque cambia el fondo, los widgets y el movimiento, y abre la app que elijas.</p>
+  <div id="scenes" class="list"></div>
+  <button id="noscene" class="wide" hidden>Volver a mi pantalla</button>
+  <details id="makescene"><summary>Crear una escena</summary>
+    <p class="hint">Guarda la pantalla como está ahora. Luego podrás cambiarla con la escena puesta.</p>
+    <form id="addscene"><input name="name" maxlength="30" placeholder="Domingo de futbol" autocomplete="off" required><select name="app" aria-label="App que abre"></select><button class="main">Crear</button></form>
+  </details>
+
+  <h2>Fotos a la TV</h2>
+  <p class="hint">Se ven en grande, una por una, y no se guardan al terminar.</p>
+  <label class="button main">Elegir fotos<input id="toshow" type="file" accept="image/*" multiple hidden></label>
+
+  <h2>Cuenta regresiva</h2>
+  <form id="countdown" class="card">
+    <input name="name" maxlength="60" placeholder="Cumpleaños de Ana" autocomplete="off" required>
+    <div class="pair"><input name="date" type="date" required aria-label="Fecha"><input name="time" type="time" required aria-label="Hora" value="00:00"></div>
+    <input name="message" maxlength="60" placeholder="Mensaje al llegar a cero" autocomplete="off">
+    <label class="row plain"><span>Fuegos artificiales<small>El último minuto sale a pantalla completa, si no hay una app abierta</small></span><input name="show" type="checkbox" role="switch" checked></label>
+    <button class="main">Guardar</button><button type="button" id="newyear">Año Nuevo</button><button type="button" id="trycount">Probar en la TV</button>
+  </form>
+
+  <h2>Perfiles</h2>
+  <p class="hint">Cada persona con sus apps, su fondo y sus widgets. Las cuentas de Netflix, YouTube y demás son las mismas para todos.</p>
+  <div id="profiles" class="list"></div>
+  <form id="addprofile"><input name="name" maxlength="24" placeholder="Nombre" autocomplete="off" required><button>Añadir perfil</button></form>
 </section>
 
 <section id="apps" hidden>
@@ -67,6 +105,7 @@
 </section>
 
 <section id="screen" hidden>
+  <p id="inscene" class="card" hidden></p>
   <p class="hint">Arrastra cada widget al lugar que quieras. Tócalo para cambiarlo.</p>
   <div id="stage"><i class="qr"></i><div id="area"></div><i class="dock"></i></div>
   <div id="chosen" class="card" hidden>
@@ -75,7 +114,10 @@
     <label class="row plain"><span>Fondo de cristal</span><input id="glass" type="checkbox" role="switch"></label>
     <div data-for="weather forecast sun"><p id="city"></p><form id="search"><input name="q" maxlength="80" placeholder="Buscar ciudad" required><button>Buscar</button></form><div id="cities" class="list"></div></div>
     <form data-for="note" id="note"><textarea name="note" maxlength="300" rows="3" placeholder="Escribe tu nota"></textarea><button class="main">Guardar nota</button></form>
-    <form data-for="countdown" id="countdown"><input name="name" maxlength="60" placeholder="Vacaciones" required><input name="date" type="date" required aria-label="Fecha"><button class="main">Guardar fecha</button></form>
+    <button data-for="countdown" id="tomoments" class="wide">Elegir la fecha en Momentos</button>
+    <div data-for="news"><p class="hint">Cada tema aparece por turnos.</p><div id="topics" class="list"></div><form id="addtopic"><input name="topic" maxlength="60" placeholder="Tecnología, Tigres, cine…" autocomplete="off" enterkeyhint="done" required><button>Añadir</button></form><div id="ideas" class="chips"></div><p class="hint">Titulares de Google Noticias.</p></div>
+    <div data-for="sports"><p class="hint">Cada equipo aparece por turnos, con su último partido y el siguiente.</p><div id="teams" class="list"></div><div id="addteam"><select id="league" aria-label="Liga"></select><input id="teamname" type="search" placeholder="Buscar equipo" hidden><div id="clubs" class="list"></div></div></div>
+    <p data-for="quote" class="hint">Un refrán distinto cada día.</p>
     <div data-for="clocks"><div id="clocks" class="list"></div><form id="addclock"><input name="q" maxlength="80" placeholder="Buscar ciudad" required><button>Buscar</button></form><div id="zones" class="list"></div></div>
     <div data-for="tasks"><div id="tasks" class="list"></div><form id="addtask"><input name="text" maxlength="80" placeholder="Leche, llamar a mamá…" autocomplete="off" enterkeyhint="done" required><button>Añadir</button></form><button id="clean" type="button">Quitar lo terminado</button></div>
     <p data-for="calendar" class="hint">Marca el día de hoy y la fecha del widget Cuenta atrás.</p>
@@ -86,6 +128,16 @@
   <h2>Fondo</h2>
   <div id="presets"></div>
   <label class="button main">Usar una foto mía<input id="wallpaper" type="file" accept="image/*" hidden></label>
+  <h2>Movimiento</h2>
+  <div id="effects" class="chips" role="group" aria-label="Movimiento del fondo"></div>
+  <p class="hint">Si la TV va lenta, déjalo en «Ninguno».</p>
+  <h2>Colores y estilo</h2>
+  <p>Color de lo que está elegido</p>
+  <div id="accents" role="group" aria-label="Color"></div>
+  <p>Tamaño de los iconos</p>
+  <div class="segments" id="icons" role="group" aria-label="Tamaño de los iconos"><button data-v="small">Chicos</button><button data-v="medium">Medianos</button><button data-v="large">Grandes</button></div>
+  <p>Forma de las tarjetas</p>
+  <div class="segments" id="shapes" role="group" aria-label="Forma de las tarjetas"><button data-v="round">Redonda</button><button data-v="soft">Suave</button><button data-v="square">Recta</button></div>
   <h2>Modo ambiente</h2>
   <label class="row"><span>Fotos y hora a pantalla completa<small>Tras 5 minutos sin usar el inicio. Muestra las fotos del widget o, si no hay, el fondo</small></span><input id="ambient" type="checkbox" role="switch"></label>
   <button id="ambientnow">Ver ahora</button>
@@ -112,6 +164,7 @@
 
 <nav>
   <button data-tab="control" aria-current="page"><svg viewBox="0 0 24 24"><path d="M9 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H9a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2ZM12 10a2 2 0 1 0 0-4 2 2 0 0 0 0 4ZM11 14h2M11 17h2"/></svg>Control</button>
+  <button data-tab="moments"><svg viewBox="0 0 24 24"><path d="M12 3l2.4 5.6L20 11l-5.6 2.4L12 19l-2.4-5.6L4 11l5.6-2.4ZM19 16v5M16.5 18.5h5"/></svg>Momentos</button>
   <button data-tab="apps"><svg viewBox="0 0 24 24"><path d="M5 4h5v6H4V5a1 1 0 0 1 1-1ZM14 4h5a1 1 0 0 1 1 1v5h-6ZM4 14h6v6H5a1 1 0 0 1-1-1ZM14 14h6v5a1 1 0 0 1-1 1h-5Z"/></svg>Apps</button>
   <button data-tab="screen"><svg viewBox="0 0 24 24"><path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1ZM8 21h8M14 9h4v3h-4Z"/></svg>Pantalla</button>
   <button data-tab="nets"><svg viewBox="0 0 24 24"><path d="M3 9.5a13 13 0 0 1 18 0M6 13a8.5 8.5 0 0 1 12 0M9 16.5a4.3 4.3 0 0 1 6 0M12 20h.01"/></svg>Wi-Fi</button>

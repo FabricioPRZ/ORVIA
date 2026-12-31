@@ -19,7 +19,90 @@ pub struct Home {
     pub block_ads: bool,
     /// Mostrar fotos y la hora a pantalla completa cuando nadie usa el inicio.
     pub ambient: bool,
+    pub style: Style,
+    pub effect: Effect,
+    pub teams: Vec<Team>,
+    /// Temas del widget de noticias, tal como se buscan.
+    pub topics: Vec<String>,
+    pub scenes: Vec<Scene>,
+    /// Escena puesta: su fondo, sus widgets y su efecto se ven en lugar de los propios.
+    pub scene: Option<u64>,
 }
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Style {
+    /// Color de acento, `#rrggbb`; vacío, cada app usa el de su marca.
+    pub accent: String,
+    pub icons: Size,
+    pub shape: Shape,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Shape {
+    #[default]
+    Round,
+    Soft,
+    Square,
+}
+
+/// Movimiento sobre el fondo.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Effect {
+    #[default]
+    None,
+    Snow,
+    Rain,
+    Lights,
+    Stars,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Team {
+    /// Una de [`LEAGUES`], como `soccer/mex.1`.
+    pub league: String,
+    pub id: String,
+    pub name: String,
+}
+
+/// Aspecto y app que se ponen con un toque.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Scene {
+    pub id: u64,
+    pub name: String,
+    pub widgets: Vec<Widget>,
+    #[serde(default)]
+    pub effect: Effect,
+    /// Fondo incluido que usa mientras no tenga una foto propia.
+    #[serde(default)]
+    pub wallpaper: Option<String>,
+    /// App que se abre al ponerla.
+    #[serde(default)]
+    pub app: Option<String>,
+}
+
+/// Ligas entre las que se eligen equipos: dirección, nombre y deporte.
+pub const LEAGUES: &[(&str, &str, &str)] = &[
+    ("soccer/mex.1", "Liga MX", "Fútbol"),
+    ("soccer/mex.w.1", "Liga MX Femenil", "Fútbol"),
+    ("soccer/esp.1", "LaLiga (España)", "Fútbol"),
+    ("soccer/eng.1", "Premier League (Inglaterra)", "Fútbol"),
+    ("soccer/ita.1", "Serie A (Italia)", "Fútbol"),
+    ("soccer/ger.1", "Bundesliga (Alemania)", "Fútbol"),
+    ("soccer/fra.1", "Ligue 1 (Francia)", "Fútbol"),
+    ("soccer/usa.1", "MLS (Estados Unidos)", "Fútbol"),
+    ("soccer/arg.1", "Primera (Argentina)", "Fútbol"),
+    ("soccer/bra.1", "Brasileirão (Brasil)", "Fútbol"),
+    ("soccer/col.1", "Primera A (Colombia)", "Fútbol"),
+    ("soccer/uefa.champions", "Champions League", "Fútbol"),
+    ("football/nfl", "NFL", "Futbol americano"),
+    ("basketball/nba", "NBA", "Básquetbol"),
+    ("basketball/wnba", "WNBA", "Básquetbol"),
+    ("baseball/mlb", "MLB", "Béisbol"),
+    ("hockey/nhl", "NHL", "Hockey"),
+];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct App {
@@ -52,6 +135,9 @@ pub enum WidgetKind {
     Sun,
     Clocks,
     Tasks,
+    News,
+    Sports,
+    Quote,
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -106,6 +192,9 @@ impl From<WidgetKind> for Widget {
             WidgetKind::Sun => (0.5, 0.45),
             WidgetKind::Clocks => (0.5, 1.0),
             WidgetKind::Tasks => (1.0, 0.8),
+            WidgetKind::News => (0.0, 1.0),
+            WidgetKind::Sports => (1.0, 1.0),
+            WidgetKind::Quote => (0.5, 0.5),
         };
         Self { kind, x, y, size: Size::default(), glass: true }
     }
@@ -116,6 +205,19 @@ pub struct Countdown {
     pub name: String,
     /// AAAA-MM-DD
     pub date: String,
+    /// HH:MM
+    #[serde(default = "midnight")]
+    pub time: String,
+    /// Lo que se lee al llegar a cero; vacío, el nombre.
+    #[serde(default)]
+    pub message: String,
+    /// Último minuto a pantalla completa, con fuegos artificiales al llegar a cero.
+    #[serde(default)]
+    pub show: bool,
+}
+
+fn midnight() -> String {
+    "00:00".into()
 }
 
 /// Ciudad del widget de relojes.
@@ -161,6 +263,32 @@ impl App {
     }
 }
 
+impl Scene {
+    fn included() -> Vec<Self> {
+        let widget = |kind, x, y, size, glass| Widget { kind, x, y, size, glass };
+        let scene = |id, name: &str, wallpaper: &str, effect, app: Option<&str>, widgets| Self {
+            id,
+            name: name.into(),
+            widgets,
+            effect,
+            wallpaper: Some(wallpaper.into()),
+            app: app.map(Into::into),
+        };
+        use {Size::*, WidgetKind::*};
+        vec![
+            scene(1, "Películas", "noche", Effect::Stars, Some("cine"), vec![widget(Clock, 1.0, 0.0, Medium, false)]),
+            scene(2, "Fiesta", "aurora", Effect::Lights, Some("spotify"), vec![
+                widget(Clock, 1.0, 0.0, Medium, false),
+                widget(Music, 0.5, 0.6, Large, true),
+            ]),
+            scene(3, "Relajarse", "bosque", Effect::Rain, None, vec![
+                widget(Clock, 0.5, 0.35, Large, false),
+                widget(Quote, 0.5, 1.0, Medium, true),
+            ]),
+        ]
+    }
+}
+
 impl Default for Home {
     fn default() -> Self {
         let apps = ["cine", "netflix", "youtube", "disney", "prime", "hbomax", "spotify"];
@@ -179,11 +307,35 @@ impl Default for Home {
             own_network: true,
             block_ads: true,
             ambient: true,
+            style: Style::default(),
+            effect: Effect::None,
+            teams: Vec::new(),
+            topics: Vec::new(),
+            scenes: Scene::included(),
+            scene: None,
         }
     }
 }
 
-fn text_ok(text: &str, max: usize) -> bool {
+fn widgets_ok(widgets: &[Widget]) -> Result<(), &'static str> {
+    let kinds: HashSet<_> = widgets.iter().map(|w| w.kind).collect();
+    if kinds.len() != widgets.len() {
+        return Err("hay widgets repetidos");
+    }
+    let inside = |v: f64| (0.0..=1.0).contains(&v);
+    if !widgets.iter().all(|w| inside(w.x) && inside(w.y)) {
+        return Err("posición de widget no válida");
+    }
+    Ok(())
+}
+
+/// Dígitos donde el modelo lleva `0` y lo mismo que el modelo en lo demás.
+fn shaped(text: &str, model: &str) -> bool {
+    text.len() == model.len()
+        && text.bytes().zip(model.bytes()).all(|(t, m)| if m == b'0' { t.is_ascii_digit() } else { t == m })
+}
+
+pub fn text_ok(text: &str, max: usize) -> bool {
     !text.trim().is_empty() && text.chars().count() <= max && !text.chars().any(char::is_control)
 }
 
@@ -222,17 +374,11 @@ impl Home {
                 _ => {}
             }
         }
-        let widgets: HashSet<_> = self.widgets.iter().map(|w| w.kind).collect();
-        if widgets.len() != self.widgets.len() {
-            return Err("hay widgets repetidos");
-        }
-        let inside = |v: f64| (0.0..=1.0).contains(&v);
-        if !self.widgets.iter().all(|w| inside(w.x) && inside(w.y)) {
-            return Err("posición de widget no válida");
-        }
+        widgets_ok(&self.widgets)?;
         if let Some(c) = &self.countdown {
-            let digits = |(i, b): (usize, u8)| if i == 4 || i == 7 { b == b'-' } else { b.is_ascii_digit() };
-            if !text_ok(&c.name, 60) || c.date.len() != 10 || !c.date.bytes().enumerate().all(digits) {
+            let time = shaped(&c.time, "00:00") && c.time.as_str() < "24" && &c.time[3..] < "60";
+            let message = c.message.is_empty() || text_ok(&c.message, 60);
+            if !text_ok(&c.name, 60) || !shaped(&c.date, "0000-00-00") || !time || !message {
                 return Err("cuenta atrás no válida");
             }
         }
@@ -247,6 +393,38 @@ impl Home {
         }
         if self.note.chars().count() > 300 {
             return Err("la nota admite 300 caracteres");
+        }
+        let accent = self.style.accent.strip_prefix('#');
+        if !self.style.accent.is_empty()
+            && !accent.is_some_and(|c| c.len() == 6 && c.bytes().all(|b| b.is_ascii_hexdigit()))
+        {
+            return Err("color no válido");
+        }
+        let team_ok = |t: &Team| {
+            LEAGUES.iter().any(|l| l.0 == t.league)
+                && (1..=10).contains(&t.id.len())
+                && t.id.bytes().all(|b| b.is_ascii_digit())
+                && text_ok(&t.name, 60)
+        };
+        if self.teams.len() > 8 || !self.teams.iter().all(team_ok) {
+            return Err("caben 8 equipos como máximo");
+        }
+        if self.topics.len() > 8 || !self.topics.iter().all(|t| text_ok(t, 60)) {
+            return Err("caben 8 temas, de hasta 60 letras");
+        }
+        let scenes: HashSet<_> = self.scenes.iter().map(|s| s.id).collect();
+        if self.scenes.len() > 8 || scenes.len() != self.scenes.len() {
+            return Err("caben 8 escenas como máximo");
+        }
+        for scene in &self.scenes {
+            let short = |t: &Option<String>| t.as_ref().is_none_or(|t| text_ok(t, 200));
+            if !text_ok(&scene.name, 30) || !short(&scene.app) || !short(&scene.wallpaper) {
+                return Err("escena no válida");
+            }
+            widgets_ok(&scene.widgets)?;
+        }
+        if self.scene.is_some_and(|id| !scenes.contains(&id)) {
+            return Err("esa escena ya no existe");
         }
         match &self.city {
             Some(c)
@@ -308,6 +486,33 @@ mod tests {
         good.validate().unwrap();
         assert!(Home { tasks: vec![task; 13], ..Home::default() }.validate().is_err());
         assert!(Home { clocks: vec![clock("a b")], ..Home::default() }.validate().is_err());
+    }
+
+    #[test]
+    fn validates_style_teams_and_scenes() {
+        let home = Home::default;
+        let team = |league: &str, id: &str| Team { league: league.into(), id: id.into(), name: "América".into() };
+        let accent = |c: &str| Home { style: Style { accent: c.into(), ..Style::default() }, ..home() };
+        accent("#1fb8a6").validate().unwrap();
+        assert!(accent("red;}").validate().is_err() && accent("#12345é").validate().is_err());
+        Home { teams: vec![team("soccer/mex.1", "227")], topics: vec!["cine".into()], ..home() }.validate().unwrap();
+        assert!(Home { teams: vec![team("../x", "227")], ..home() }.validate().is_err());
+        assert!(Home { teams: vec![team("football/nfl", "1/2")], ..home() }.validate().is_err());
+        Home { scene: Some(2), ..home() }.validate().unwrap();
+        assert!(Home { scene: Some(9), ..home() }.validate().is_err());
+    }
+
+    #[test]
+    fn validates_countdown_and_reads_the_old_one() {
+        let read = |json: &str| Home { countdown: serde_json::from_str(json).unwrap(), ..Home::default() };
+        let old = read(r#"{"name":"Vacaciones","date":"2027-01-15"}"#);
+        old.validate().unwrap();
+        let c = old.countdown.unwrap();
+        assert_eq!((c.time.as_str(), c.show), ("00:00", false));
+        for time in ["24:00", "12:60", "1:00", "é0:0"] {
+            let bad = Countdown { time: time.into(), ..c.clone() };
+            assert!(Home { countdown: Some(bad), ..Home::default() }.validate().is_err(), "{time}");
+        }
     }
 
     #[test]

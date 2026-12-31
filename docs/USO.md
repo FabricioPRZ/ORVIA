@@ -29,6 +29,13 @@ pantalla completa.
 Escribe en **Buscar** y elige dónde: salen los servicios de tu fila que tienen buscador, y YouTube. Si pegas un
 enlace, **Abrir** lo muestra en la TV sin añadirlo a la fila.
 
+Para no escribir, pulsa **Dictar**: se abre el teclado y ahí tocas su micrófono. Depende del teclado de tu teléfono.
+
+### Seguir viendo
+
+Guarda las últimas 8 apps y búsquedas que abriste, en el teléfono y en la fila de la TV. Vuelve a abrir la app o la
+página, no el minuto en que ibas. **Borrar** vacía la lista.
+
 ### Dentro de una app web
 
 Se abre en Brave tal cual, así que ORVIA no ve qué hay en pantalla:
@@ -79,6 +86,19 @@ teléfono, y vuelve a abrir la app. Se apaga todo el bloqueo.
 No se pueden quitar todos: algunas páginas los meten dentro del propio video, y el plan gratuito de
 Spotify tiene anuncios de audio.
 
+## Momentos
+
+- **Escenas:** «Películas», «Fiesta» y «Relajarse» cambian fondo, widgets y movimiento con un toque, y pueden abrir
+  una app. **Crear una escena** guarda la pantalla como está. Mientras una escena está puesta, lo que cambies en
+  Pantalla se queda en ella. **Volver a mi pantalla** la quita.
+- **Fotos a la TV:** elige varias y pasan en grande, una por una. Desde Control cambias de foto o terminas. No se
+  guardan, salvo que pulses **Guardarlas en la TV**; entonces van al widget Fotos.
+- **Cuenta regresiva:** pon nombre, fecha, hora y mensaje, o pulsa **Año Nuevo**. El último minuto sale a pantalla
+  completa y al llegar a cero hay fuegos artificiales. Si hay una app abierta, no la interrumpe. **Probar en la TV** la
+  muestra al momento. Para ver cuánto falta, añade el widget Cuenta atrás.
+- **Perfiles:** cada persona tiene sus apps, fondo, widgets y «Seguir viendo», sin contraseña. Se cambia arriba de
+  Control. Las cuentas de Netflix, YouTube y demás son las mismas para todos, igual que el Wi-Fi y las fotos del widget.
+
 ## Pantalla
 
 - **Widgets:** arrástralos en la miniatura. Al tocar uno eliges tamaño y si lleva fondo de cristal.
@@ -86,10 +106,16 @@ Spotify tiene anuncios de audio.
 - **Relojes del mundo:** hasta 4 ciudades.
 - **Pendientes:** hasta 12 cosas. Se añaden y se marcan desde el teléfono.
 - **Calendario:** marca el día de hoy y la fecha de **Cuenta atrás**.
+- **Noticias:** escribe los temas que quieras, como «Tecnología» o «Tigres». Los titulares se alternan.
+- **Deportes:** elige liga y equipos de fútbol, futbol americano, baloncesto, béisbol o hockey. Cada equipo sale por
+  turnos, con su último partido y el siguiente, o el marcador si está jugando.
+- **Refrán del día:** uno distinto cada día.
 - **Fotos:** hasta 20. Al elegirlas, arrastra y amplía cada una para encuadrarla.
 - **Música:** muestra lo que suena en Spotify, YouTube Music, Apple Music o Deezer.
 - **Fondo:** hay seis incluidos, o usa una foto tuya: arrástrala y pellizca para encuadrarla. Una silueta
   muestra dónde quedarán los widgets y las apps.
+- **Movimiento:** nieve, lluvia, luces o estrellas sobre el fondo. Si la TV va lenta, déjalo en **Ninguno**.
+- **Colores y estilo:** color de lo elegido, tamaño de los iconos y forma de las tarjetas.
 - **Modo ambiente:** tras 5 minutos sin usar el inicio, muestra tus fotos y la hora a pantalla completa.
   Cualquier botón lo quita. **Ver ahora** lo abre al momento.
 
@@ -130,6 +156,7 @@ primera, si la abres nada más encender, tarda más. En equipos modestos, baja l
 | «Sin conexión» en la TV | Conéctala a una red local. ORVIA solo usa direcciones privadas |
 | Una página no responde | Pulsa **Cerrar** en el teléfono y ábrela otra vez |
 | Netflix o Spotify no reproducen | Ciérrala y ábrela de nuevo. Revisa en los ajustes de la TV qué navegador usa |
+| Noticias o Deportes no muestran nada | Necesitan internet. Son servicios gratuitos de otros y pueden fallar o cambiar sin aviso |
 | No hay imagen o sonido en la TV | Mira [cables y sonido](EQUIPO.md#si-algo-falla) |
 | Un programa no se maneja desde el teléfono | Revisa los permisos en [Requisitos](INSTALAR.md#requisitos) |
 | No se crea la red propia | Tu tarjeta quizá no admite modo AP: [cómo comprobarlo](INSTALAR.md#requisitos) |

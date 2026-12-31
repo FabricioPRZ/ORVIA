@@ -1,5 +1,17 @@
 # Cambios
 
+## 0.11.0 — 2026-12-31
+- Cuenta regresiva a pantalla completa en el último minuto, con fuegos artificiales y tu mensaje al llegar a cero.
+  «Probar en la TV» la muestra al momento. Si hay una app abierta, no la interrumpe.
+- Fotos a la TV: se eligen en el teléfono y pasan en grande, una por una. No se guardan, salvo que lo pidas.
+- Fondos con movimiento: nieve, lluvia, luces y estrellas. Vienen apagados.
+- Colores y estilo: color de lo elegido, tamaño de los iconos y forma de las tarjetas.
+- Perfiles: cada persona con sus apps, fondo y widgets, sin contraseña.
+- Escenas: «Películas», «Fiesta», «Relajarse» y las tuyas cambian fondo, widgets y movimiento, y abren una app.
+- Seguir viendo: lo último que abriste, en la TV y en el teléfono, con un botón para borrarlo.
+- Dictar la búsqueda con el micrófono del teclado del teléfono.
+- Widgets nuevos: noticias por temas, resultados de tus equipos y refrán del día. Temas y equipos se alternan.
+
 ## 0.10.0 — 2026-12-28
 - En Windows, ORVIA se actualiza sola desde Ajustes: descarga la versión nueva, la comprueba, la instala y se
   vuelve a abrir. Con el `.exe` no pide permisos; con el `.msi`, Windows pide confirmar.

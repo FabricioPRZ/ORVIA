@@ -12,9 +12,11 @@ use axum::{
     response::{IntoResponse, Response},
     routing::{delete, get, post, put},
 };
+pub use axum::body::Bytes;
 use orvia_core::Home;
 pub use orvia_system::browser::{Input, Media};
-use orvia_system::{network::Wifi, programs::Program};
+use orvia_system::{feeds::Club, network::Wifi, programs::Program};
+use serde::Deserialize;
 use qrcode::{QrCode, render::svg};
 use std::{
     io,
@@ -34,12 +36,34 @@ pub enum Change {
     Photos,
 }
 
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ProfileAction {
+    Add(String),
+    Rename { id: u64, name: String },
+    Remove(u64),
+    Use(u64),
+}
+
 /// Lo que el teléfono puede pedir. Las funciones pueden bloquear.
 pub trait Tv: Send + Sync + 'static {
     fn input(&self, input: Input);
     fn state(&self) -> serde_json::Value;
-    fn save_home(&self, home: Home) -> Result<(), String>;
-    fn launch(&self, id: &str) -> Result<(), String>;
+    /// `profile` es para el que se hizo el cambio: si ya se usa otro, no se guarda.
+    fn save_home(&self, home: Home, profile: Option<u64>) -> Result<(), String>;
+    fn edit_profiles(&self, action: ProfileAction) -> Result<(), String>;
+    /// Pone una escena, o la quita con `None`.
+    fn set_scene(&self, id: Option<u64>) -> Result<(), String>;
+    /// `name`, si llega, es como se recordará en «Seguir viendo».
+    fn launch(&self, id: &str, name: Option<String>) -> Result<(), String>;
+    fn clear_recents(&self) -> Result<(), String>;
+    /// Enseña la cuenta regresiva y los fuegos artificiales sin esperar a su hora.
+    fn try_countdown(&self);
+    fn show_photo(&self, photo: Bytes);
+    fn shown(&self) -> Vec<Bytes>;
+    fn end_show(&self);
+    fn clubs(&self, league: &str) -> Result<Vec<Club>, String>;
+    fn wallpaper(&self) -> images::Wallpaper;
     fn media(&self, action: Media);
     /// Cambia al modo para iniciar sesión en la app abierta, o vuelve de él.
     fn sign_in(&self, on: bool) -> Result<(), String>;
@@ -125,6 +149,14 @@ impl Server {
             .route("/api/media", post(routes::media).delete(routes::close_music))
             .route("/api/sign-in", post(routes::sign_in))
             .route("/api/ambient", post(routes::ambient))
+            .route("/api/profiles", post(routes::profiles))
+            .route("/api/scene", post(routes::scene))
+            .route("/api/recents", delete(routes::clear_recents))
+            .route("/api/countdown", post(routes::try_countdown))
+            .route("/api/leagues", get(routes::leagues))
+            .route("/api/teams", get(routes::teams))
+            .route("/api/show", delete(routes::end_show))
+            .route("/api/show/keep", post(images::keep_shown))
             .route("/api/wallpaper", post(images::choose))
             .route("/wallpapers", get(images::presets))
             .route("/wallpapers/{id}", get(images::preset))
@@ -136,6 +168,7 @@ impl Server {
                 Router::new()
                     .route("/wallpaper", get(images::wallpaper).post(images::set_wallpaper))
                     .route("/photos", get(images::list).post(images::add))
+                    .route("/show", post(images::show))
                     .layer(DefaultBodyLimit::max(images::MAX_BYTES)),
             )
             .route("/photos/{id}", get(images::photo))

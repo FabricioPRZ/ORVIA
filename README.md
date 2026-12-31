@@ -24,9 +24,12 @@
 - **Apps web en Brave:** Netflix, YouTube, Disney+, Spotify y más. También puedes anclar cualquier página.
 - **Bloqueo de anuncios:** el que trae Brave. Se puede apagar.
 - **Música de fondo:** sigue sonando al volver al inicio, con portada y controles.
-- **Buscador:** escribe en el teléfono qué quieres ver o pega un enlace, y se abre en la TV.
+- **Buscador:** escribe o dicta en el teléfono qué quieres ver o pega un enlace, y se abre en la TV.
 - **Modo ambiente:** tus fotos y la hora a pantalla completa cuando nadie usa la TV.
-- **Widgets:** reloj, clima, pronóstico, calendario, pendientes, relojes del mundo, música, fotos y más, donde quieras y del tamaño que quieras.
+- **Momentos:** cuenta regresiva con fuegos artificiales, fotos del teléfono a la TV y escenas de un toque.
+- **Perfiles:** cada persona con sus apps, su fondo y sus widgets.
+- **A tu gusto:** nieve, lluvia, luces o estrellas sobre el fondo, y colores, iconos y tarjetas a elegir.
+- **Widgets:** noticias de tus temas, resultados de tus equipos, reloj, clima, pronóstico, calendario, pendientes, relojes del mundo, música, fotos y más, donde quieras y del tamaño que quieras.
 - **Modo TV:** en Debian y Ubuntu, el equipo enciende directo en ORVIA, sin contraseñas.
 - **Wi-Fi desde el teléfono:** en Linux, si la TV se queda sin red, crea la suya para que no pierdas el control.
 
@@ -34,17 +37,19 @@
 
 ### En la TV
 
-| Widgets donde quieras | Modo ambiente |
+| Cuenta regresiva | Noticias, deportes y nieve |
 | --- | --- |
+| ![Mensaje ¡Feliz 2027! a pantalla completa con fuegos artificiales](docs/img/cuenta.jpg) | ![Inicio con nieve, un titular, el próximo partido de un equipo y el refrán del día](docs/img/noticias.jpg) |
+| **Widgets donde quieras** | **Modo ambiente** |
 | ![Calendario, pronóstico, sol y luna, relojes del mundo, pendientes y cuenta regresiva](docs/img/widgets.jpg) | ![Fondo a pantalla completa con la hora y la canción que suena](docs/img/ambiente.jpg) |
 | **Cine: películas y series gratis** | **Ajustes** |
 | ![Sección Cine, con ViX, Pluto TV, Tubi, Plex, Canela.TV y cine clásico](docs/img/cine.jpg) | ![Ajustes, con la búsqueda de actualizaciones y el bloqueo de anuncios](docs/img/ajustes.jpg) |
 
 ### En el teléfono
 
-<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: panel táctil y música, buscador, widgets y apps" width="860"></p>
+<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: panel táctil, escenas, widgets y estilo" width="860"></p>
 
-<p align="center"><sub>Panel táctil y música · Buscador · Widgets · Apps. Las capturas usan datos de ejemplo.</sub></p>
+<p align="center"><sub>Panel táctil · Momentos · Widgets · Movimiento y estilo.</sub></p>
 
 ## Instalar
 

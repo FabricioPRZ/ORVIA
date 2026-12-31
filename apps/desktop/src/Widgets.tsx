@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { image, type City, type Home, type Music, type Widget } from "./tv";
+import { News, Quote, Sports } from "./Feeds";
+import { image, lookOf, startOf, type City, type Home, type Music, type Widget } from "./tv";
 import { useChanged } from "./useTvEvents";
 
 function Clock({ now }: { now: Date }) {
@@ -273,9 +274,20 @@ function Player({ music }: { music: Music | null }) {
 
 function Countdown({ event, now }: { event: Home["countdown"]; now: Date }) {
   if (!event) return <div className="card"><p>Elige una fecha desde el teléfono</p></div>;
+  const left = startOf(event).getTime() - now.getTime();
   const [y, m, d] = event.date.split("-").map(Number);
   const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
   const days = Math.round((Date.UTC(y, m - 1, d) - today) / 86_400_000);
+  // El último día cuenta en horas y minutos
+  if (left > 0 && left <= 86_400_000) {
+    const minutes = Math.ceil(left / 60_000), h = Math.floor(minutes / 60);
+    return (
+      <div className="card countdown">
+        <strong>{h}:{String(minutes % 60).padStart(2, "0")}</strong>
+        <div><b>{h ? "horas" : "minutos"}</b><p>para {event.name}</p></div>
+      </div>
+    );
+  }
   const label = days === 0 ? "¡Es hoy!" : Math.abs(days) === 1 ? "día" : "días";
   return (
     <div className="card countdown">
@@ -290,7 +302,8 @@ type Props = { home: Home; now: Date; music: Music | null; inert: boolean };
 const FROM_SKY: Widget["kind"][] = ["weather", "forecast", "sun"];
 
 export function Widgets({ home, now, music, inert }: Props) {
-  const data = useSky(home.city, home.widgets.some((w) => FROM_SKY.includes(w.kind)));
+  const { widgets } = lookOf(home);
+  const data = useSky(home.city, widgets.some((w) => FROM_SKY.includes(w.kind)));
   const content = (kind: Widget["kind"]) => {
     switch (kind) {
       case "clock": return <Clock now={now} />;
@@ -303,12 +316,15 @@ export function Widgets({ home, now, music, inert }: Props) {
       case "photos": return <Photos />;
       case "music": return <Player music={music} />;
       case "countdown": return <Countdown event={home.countdown} now={now} />;
+      case "news": return <News topics={home.topics} />;
+      case "sports": return <Sports teams={home.teams} />;
+      case "quote": return <Quote now={now} />;
       case "note": return <div className="card note"><p>{home.note || "Escribe una nota desde el teléfono"}</p></div>;
     }
   };
   return (
     <div className="stage" inert={inert}>
-      {home.widgets.map((w) => (
+      {widgets.map((w) => (
         <aside
           key={w.kind}
           className={`widget ${w.size} glass${w.glass ? "" : " bare"}`}

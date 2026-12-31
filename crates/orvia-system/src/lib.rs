@@ -1,4 +1,5 @@
 //! Lo que ORVIA hace en el equipo: abrir apps y navegador, y gestionar el Wi-Fi.
+pub mod feeds;
 pub mod browser;
 #[cfg(windows)]
 mod desk;

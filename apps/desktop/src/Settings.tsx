@@ -56,7 +56,8 @@ export function Settings({ tv, version, onUpdate, onError, onClose }: Props) {
       </section>
     );
 
-  const { browser, home } = tv;
+  const { browser, home, profiles } = tv;
+  const at = profiles.findIndex((p) => p.id === tv.profile);
   const label = {
     idle: "Buscar actualizaciones",
     checking: "Buscando…",
@@ -76,6 +77,11 @@ export function Settings({ tv, version, onUpdate, onError, onClose }: Props) {
       <button role="switch" aria-checked={home.block_ads} onClick={() => invoke("set_block_ads", { on: !home.block_ads }).catch((e) => onError(String(e)))}>
         Bloquear anuncios: {home.block_ads ? "sí" : "no"}
       </button>
+      {profiles.length > 1 && (
+        <button onClick={() => invoke("use_profile", { id: profiles[(at + 1) % profiles.length].id }).catch((e) => onError(String(e)))}>
+          Perfil: {profiles[at]?.name}
+        </button>
+      )}
       <button onClick={() => invoke("toggle_fullscreen").catch(console.error)}>Pantalla completa</button>
       <button onClick={onClose}>Cerrar</button>
       <p className="version">ORVIA {version}</p>

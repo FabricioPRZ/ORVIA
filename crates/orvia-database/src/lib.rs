@@ -1,5 +1,6 @@
 mod display;
 mod home;
+mod profile;
 mod recovery;
 mod startup;
 

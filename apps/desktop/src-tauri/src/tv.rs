@@ -1,9 +1,10 @@
-use orvia_api::{Change, Input, Media, Tv, images};
-use orvia_core::{App, CatalogEntry, Home, Kind as AppKind, Target, catalog};
+use orvia_api::{Bytes, Change, Input, Media, ProfileAction, Tv, images::{self, Wallpaper}};
+use orvia_core::{App, CatalogEntry, Home, Kind as AppKind, Profile, Recent, Target, catalog};
 use orvia_database::Database;
 use orvia_system::{
     Running,
     browser::{self, Browser, Playing, Session},
+    feeds::{self, Club, Game, Headline},
     native::Native,
     network::{Network, Wifi},
     programs::{self, Program},
@@ -15,7 +16,7 @@ use std::{
     path::PathBuf,
     sync::{Arc, Mutex, MutexGuard},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 use tauri::{AppHandle, Emitter, Manager};
 use tokio::sync::watch;
@@ -76,8 +77,12 @@ pub struct TvState {
     native: Native,
     /// Instalaciones por id del catálogo: `None` en curso, `Some` con el error.
     installs: Mutex<HashMap<String, Option<String>>>,
+    /// Fotos enviadas para verlas ahora; no se guardan.
+    shown: Mutex<Vec<Bytes>>,
     changes: watch::Sender<()>,
 }
+
+const MAX_PROFILES: usize = 6;
 
 #[derive(Clone)]
 pub struct SharedTv(Arc<TvState>);
@@ -107,6 +112,7 @@ impl TvState {
             parked: Mutex::default(),
             native: Native::default(),
             installs: Mutex::default(),
+            shown: Mutex::default(),
             changes: watch::channel(()).0,
         }))
     }
@@ -131,6 +137,24 @@ impl TvState {
         self.hide_music();
         self.notify("state");
         self.show();
+    }
+
+    /// Aspecto que se ve con esos ajustes: el de la escena puesta o el del perfil.
+    fn wallpaper_of(&self, profile: u64, home: &Home) -> Wallpaper {
+        match home.scenes.iter().find(|s| Some(s.id) == home.scene) {
+            Some(scene) => Wallpaper::of_scene(&self.dir, profile, scene.id, scene.wallpaper.clone()),
+            None => Wallpaper::of_profile(&self.dir, profile),
+        }
+    }
+
+    /// Recuerda lo abierto para «Seguir viendo».
+    fn remember(&self, app: &App, name: Option<String>) {
+        let db = lock(&self.db);
+        let known = || db.recents().ok()?.into_iter().find(|r| r.id == app.id).map(|r| r.name);
+        let name = name.or_else(known).unwrap_or_else(|| app.name.clone());
+        if let Err(e) = db.add_recent(Recent { id: app.id.clone(), name }) {
+            tracing::warn!("recordar lo abierto: {e}");
+        }
     }
 
     fn block_ads(&self) -> bool {
@@ -202,9 +226,15 @@ impl TvState {
             return App::from_link(id).ok_or_else(|| "Esa dirección no es válida".into());
         }
         let home = lock(&self.db).home().map_err(|e| e.to_string())?;
+        self.find_app_in(&home, id).ok_or_else(|| "la app ya no existe".into())
+    }
+
+    fn find_app_in(&self, home: &Home, id: &str) -> Option<App> {
+        if id.starts_with("url:") {
+            return App::from_link(id);
+        }
         let from_catalog = || catalog().iter().find(|e| e.id == id && e.flatpak.is_none());
-        let app = home.apps.into_iter().find(|a| a.id == id);
-        app.or_else(|| from_catalog().and_then(App::from_catalog)).ok_or_else(|| "la app ya no existe".into())
+        home.apps.iter().find(|a| a.id == id).cloned().or_else(|| from_catalog().and_then(App::from_catalog))
     }
 
     pub fn close_music(&self) {
@@ -478,6 +508,7 @@ impl SharedTv {
 impl Tv for SharedTv {
     fn input(&self, input: Input) {
         if input == Input::Home {
+            self.end_show();
             let _ = self.app.emit("remote-command", input);
             let tv = self.clone();
             tauri::async_runtime::spawn_blocking(move || tv.go_home());
@@ -518,8 +549,17 @@ impl Tv for SharedTv {
             }
             json!({ "app": m.name, "id": m.id, "now": m.playing })
         });
+        let (profiles, mut recents) = {
+            let db = lock(&self.db);
+            (db.profiles().unwrap_or_default(), db.recents().unwrap_or_default())
+        };
+        recents.retain(|r| self.find_app_in(&home, &r.id).is_some());
         json!({
             "home": home,
+            "profile": profiles.active,
+            "profiles": profiles.list,
+            "recents": recents,
+            "show": lock(&self.shown).len(),
             "catalog": catalog(),
             "browser": browser::detect(),
             "open": open,
@@ -533,24 +573,122 @@ impl Tv for SharedTv {
         })
     }
 
-    fn save_home(&self, home: Home) -> Result<(), String> {
-        let changed = {
+    fn save_home(&self, home: Home, profile: Option<u64>) -> Result<(), String> {
+        let (ads, look) = {
             let db = lock(&self.db);
-            let before = db.home().map_or(true, |h| h.block_ads);
+            let active = db.profiles().map_err(|e| e.to_string())?.active;
+            if profile.is_some_and(|p| p != active) {
+                return Err("Se cambió de perfil en la TV. Vuelve a intentarlo".into());
+            }
+            let before = db.home().map_err(|e| e.to_string())?;
             db.save_home(&home).map_err(|e| e.to_string())?;
-            before != home.block_ads
+            let current = self.wallpaper_of(active, &before);
+            let file = |id| Wallpaper::of_scene(&self.dir, active, id, None);
+            for old in before.scenes.iter().filter(|s| !home.scenes.iter().any(|n| n.id == s.id)) {
+                file(old.id).remove();
+            }
+            // Una escena nueva empieza con el fondo que se ve
+            for new in home.scenes.iter().filter(|s| !before.scenes.iter().any(|b| b.id == s.id)) {
+                file(new.id).save(&current.bytes()).map_err(|e| e.to_string())?;
+            }
+            (before.block_ads != home.block_ads, before.scene != home.scene)
         };
-        if changed {
+        if ads {
             // Seguirían abiertos con el bloqueo anterior
             self.close_music();
             self.close_parked();
+        }
+        if look {
+            self.notify("wallpaper");
         }
         self.notify("state");
         Ok(())
     }
 
-    fn launch(&self, id: &str) -> Result<(), String> {
+    fn edit_profiles(&self, action: ProfileAction) -> Result<(), String> {
+        let failed = |e: orvia_database::DbError| e.to_string();
+        let gone = "ese perfil ya no existe";
+        let removed = if let ProfileAction::Remove(id) = action { Some(id) } else { None };
+        let switched = {
+            let db = lock(&self.db);
+            let mut profiles = db.profiles().map_err(failed)?;
+            let before = profiles.active;
+            let shared = db.home().map_err(failed)?;
+            match action {
+                ProfileAction::Add(name) => {
+                    if profiles.list.len() >= MAX_PROFILES {
+                        return Err(format!("caben {MAX_PROFILES} perfiles como máximo"));
+                    }
+                    let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(1, |d| d.as_millis() as u64);
+                    let id = now.max(profiles.list.iter().map(|p| p.id + 1).max().unwrap_or(1));
+                    profiles.list.push(Profile { id, name });
+                    profiles.active = id;
+                }
+                ProfileAction::Rename { id, name } => {
+                    profiles.list.iter_mut().find(|p| p.id == id).ok_or(gone)?.name = name;
+                }
+                ProfileAction::Remove(id) => {
+                    if id == 0 {
+                        return Err("el primer perfil no se puede quitar".into());
+                    }
+                    profiles.list.retain(|p| p.id != id);
+                    if profiles.active == id {
+                        profiles.active = 0;
+                    }
+                }
+                ProfileAction::Use(id) => {
+                    profiles.active = profiles.list.iter().find(|p| p.id == id).ok_or(gone)?.id;
+                }
+            }
+            if let Some(id) = removed {
+                for scene in db.home_of(id).map_err(failed)?.scenes {
+                    Wallpaper::of_scene(&self.dir, id, scene.id, None).remove();
+                }
+                Wallpaper::of_profile(&self.dir, id).remove();
+                db.forget_profile(id).map_err(failed)?;
+            }
+            db.save_profiles(&profiles).map_err(failed)?;
+            if profiles.active != before {
+                // Lo que es del equipo y no de una persona se conserva
+                let mut home = db.home().map_err(failed)?;
+                (home.own_network, home.block_ads) = (shared.own_network, shared.block_ads);
+                home.city = home.city.or(shared.city);
+                db.save_home(&home).map_err(failed)?;
+            }
+            profiles.active != before
+        };
+        if switched {
+            self.notify("wallpaper");
+        }
+        self.notify("state");
+        Ok(())
+    }
+
+    fn set_scene(&self, id: Option<u64>) -> Result<(), String> {
+        let app = {
+            let db = lock(&self.db);
+            let mut home = db.home().map_err(|e| e.to_string())?;
+            home.scene = id;
+            home.validate()?;
+            db.save_home(&home).map_err(|e| e.to_string())?;
+            home.scenes.into_iter().find(|s| Some(s.id) == id).and_then(|s| s.app)
+        };
+        self.notify("wallpaper");
+        self.notify("state");
+        match app {
+            Some(app) => self.launch(&app, None),
+            None => {
+                if id.is_some() && self.busy() {
+                    self.go_home();
+                }
+                Ok(())
+            }
+        }
+    }
+
+    fn launch(&self, id: &str, name: Option<String>) -> Result<(), String> {
         let app = self.find_app(id)?;
+        self.end_show();
         let previous = lock(&self.open).take();
         if let Some(previous) = previous {
             self.put_away(previous);
@@ -561,16 +699,69 @@ impl Tv for SharedTv {
                 self.show();
                 let _ = self.app.emit("section", section);
             }
-            Target::Web(url) => self.open_web(app, &url)?,
-            Target::Program(id) => {
+            Target::Web(url) => {
+                self.open_web(app.clone(), &url)?;
+                self.remember(&app, name);
+            }
+            Target::Program(program) => {
                 self.hide_music();
-                let program = programs::launch(&id)
+                let running = programs::launch(&program)
                     .map_err(|e| format!("No se pudo abrir {}: {e}", app.name))?;
-                self.set_open(Open { id: app.id, name: app.name, kind: Kind::Program(program), signing_in: false });
+                self.remember(&app, name);
+                self.set_open(Open { id: app.id, name: app.name, kind: Kind::Program(running), signing_in: false });
             }
         }
         self.notify("state");
         Ok(())
+    }
+
+    fn clear_recents(&self) -> Result<(), String> {
+        lock(&self.db).clear_recents().map_err(|e| e.to_string())?;
+        self.notify("state");
+        Ok(())
+    }
+
+    fn try_countdown(&self) {
+        self.end_show();
+        if self.busy() {
+            self.go_home();
+        }
+        let _ = self.app.emit("section", "countdown");
+    }
+
+    fn show_photo(&self, photo: Bytes) {
+        let first = {
+            let mut shown = lock(&self.shown);
+            shown.push(photo);
+            shown.len() == 1
+        };
+        self.notify("state");
+        if first && self.busy() {
+            self.go_home();
+        }
+    }
+
+    fn shown(&self) -> Vec<Bytes> {
+        lock(&self.shown).clone()
+    }
+
+    fn end_show(&self) {
+        let shown = std::mem::take(&mut *lock(&self.shown));
+        if !shown.is_empty() {
+            self.notify("state");
+        }
+    }
+
+    fn clubs(&self, league: &str) -> Result<Vec<Club>, String> {
+        feeds::clubs(league).map_err(|e| {
+            tracing::warn!("equipos de {league}: {e}");
+            "No se pudieron pedir los equipos. Revisa el internet de la TV".into()
+        })
+    }
+
+    fn wallpaper(&self) -> Wallpaper {
+        let db = lock(&self.db);
+        self.wallpaper_of(db.profiles().unwrap_or_default().active, &db.home().unwrap_or_default())
     }
 
     fn media(&self, action: Media) {
@@ -588,7 +779,7 @@ impl Tv for SharedTv {
             let open = lock(&self.open).take_if(|o| o.signing_in);
             let Some(mut open) = open else { return Ok(()) };
             open.close();
-            return self.launch(&open.id);
+            return self.launch(&open.id, None);
         }
         if !self.native.ready() {
             return Err("Falta un permiso en el equipo: instala ORVIA con el paquete .deb o .rpm".into());
@@ -687,7 +878,7 @@ pub async fn tv_state(app: AppHandle) -> Result<Value, String> {
 
 #[tauri::command]
 pub async fn launch(app: AppHandle, id: String) -> Result<(), String> {
-    run(app, move |tv| tv.launch(&id)).await?
+    run(app, move |tv| tv.launch(&id, None)).await?
 }
 
 #[tauri::command]
@@ -703,7 +894,7 @@ pub async fn photo(app: AppHandle, id: u64) -> Result<tauri::ipc::Response, Stri
 
 #[tauri::command]
 pub async fn wallpaper(app: AppHandle) -> Result<tauri::ipc::Response, String> {
-    let bytes = run(app, |tv| images::wallpaper_bytes(&tv.dir)).await?;
+    let bytes = run(app, |tv| tv.wallpaper().bytes()).await?;
     Ok(tauri::ipc::Response::new(bytes))
 }
 
@@ -762,7 +953,44 @@ pub async fn set_block_ads(app: AppHandle, on: bool) -> Result<(), String> {
     run(app, move |tv| {
         let mut home = lock(&tv.db).home().map_err(|e| e.to_string())?;
         home.block_ads = on;
-        tv.save_home(home)
+        tv.save_home(home, None)
     })
     .await?
+}
+
+/// Una de las fotos que se están enseñando.
+#[tauri::command]
+pub async fn shown(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
+    let bytes = run(app, move |tv| lock(&tv.shown).get(index).map(|b| b.to_vec())).await?;
+    Ok(tauri::ipc::Response::new(bytes.unwrap_or_default()))
+}
+
+#[tauri::command]
+pub async fn end_show(app: AppHandle) -> Result<(), String> {
+    run(app, |tv| tv.end_show()).await
+}
+
+#[tauri::command]
+pub async fn clear_recents(app: AppHandle) -> Result<(), String> {
+    run(app, |tv| tv.clear_recents()).await?
+}
+
+#[tauri::command]
+pub async fn use_profile(app: AppHandle, id: u64) -> Result<(), String> {
+    run(app, move |tv| tv.edit_profiles(ProfileAction::Use(id))).await?
+}
+
+#[tauri::command]
+pub async fn news(app: AppHandle, topic: String) -> Result<Vec<Headline>, String> {
+    run(app, move |_| feeds::news(&topic).map_err(|e| e.to_string())).await?
+}
+
+/// Partidos de cada equipo de una liga, en el mismo orden que `teams`.
+#[tauri::command]
+pub async fn games(app: AppHandle, league: String, teams: Vec<String>) -> Result<Vec<Vec<Game>>, String> {
+    let task = move |_: SharedTv| {
+        let all = feeds::games(&league).map_err(|e| e.to_string())?;
+        Ok(teams.iter().map(|id| feeds::of_team(&all, id)).collect())
+    };
+    run(app, task).await?
 }

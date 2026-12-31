@@ -39,7 +39,7 @@ async function api(path, method = "GET", body) {
   }
   const r = await fetch(path, options);
   if (!r.ok) {
-    if (r.status === 507) throw new Error("Ya hay 20 fotos; borra alguna");
+    if (r.status === 507) throw new Error(path === "/show" ? "Caben 40 fotos a la vez" : "Ya hay 20 fotos; borra alguna");
     throw new Error((r.status === 422 && await r.text()) || "La TV no pudo hacerlo");
   }
   return r.headers.get("content-type")?.includes("json") ? r.json() : null;
@@ -54,13 +54,16 @@ const attempt = (action) => async (event) => {
 
 const send = (input) => ws?.readyState === 1 && ws.send(JSON.stringify(input));
 
+/** Lo que se ve en la TV: con una escena puesta, los cambios de pantalla son para ella. */
+const look = (home) => home.scenes.find((s) => s.id === home.scene) ?? home;
+
 /** Los cambios van en fila para que dos toques seguidos no se pisen. */
 let saving = Promise.resolve();
 function edit(change) {
   const task = saving.then(async () => {
-    const { home } = await api("/api/state");
+    const { home, profile } = await api("/api/state");
     change(home);
-    await api("/api/home", "PUT", home);
+    await api(`/api/home?profile=${profile}`, "PUT", home);
     await refresh();
   });
   saving = task.catch(() => {});
@@ -212,9 +215,9 @@ const add = (app) => attempt(async () => {
   say(`${app.name} ya está en la TV`);
 });
 
-async function launch(id, name) {
+async function launch(id, name, remember) {
   say(`Abriendo ${name}…`);
-  await api("/api/launch", "POST", { id });
+  await api("/api/launch", "POST", { id, name: remember });
   scrollTo({ top: 0, behavior: "smooth" });
 }
 
@@ -225,21 +228,28 @@ function linkIn(text) {
 }
 
 /** Dónde buscar lo escrito: los servicios de la fila que tienen buscador, y YouTube siempre. */
+let places = [];
 function drawPlaces() {
   const text = $("find").q.value.trim(), link = linkIn(text);
   $("go").hidden = !link;
   $("where").hidden = !text || !!link;
   const rank = (e) => tv.home.apps.findIndex((a) => a.id === e.id);
-  const places = tv.catalog.filter((e) => e.search && (rank(e) >= 0 || e.id === "youtube")).sort((a, b) => rank(a) - rank(b));
+  places = tv.catalog.filter((e) => e.search && (rank(e) >= 0 || e.id === "youtube")).sort((a, b) => rank(a) - rank(b));
   $("where").replaceChildren(...places.map((e) => button(e.name, attempt(() => searchIn(e)))));
 }
-const searchIn = (e) => launch(`url:${e.search}${encodeURIComponent($("find").q.value.trim())}`, e.name);
+const searchIn = (e) => {
+  const text = $("find").q.value.trim();
+  return launch(`url:${e.search}${encodeURIComponent(text)}`, e.name, `${text.slice(0, 50)} en ${e.name}`);
+};
+// Una página sin https no puede usar el micrófono; el teclado del teléfono sí
+$("dictate").onclick = () => { $("dictation").hidden = false; $("find").q.focus(); };
 $("find").q.oninput = drawPlaces;
 $("find").onsubmit = (e) => {
   e.preventDefault();
   const link = linkIn(e.target.q.value.trim());
   e.target.q.blur();
   if (link) attempt(async () => { await launch(`url:${link}`, "el enlace"); e.target.reset(); drawPlaces(); })();
+  else if (places.length === 1) attempt(() => searchIn(places[0]))();
   else say("Elige dónde buscar");
 };
 
@@ -274,6 +284,7 @@ function render() {
   $("launch").replaceChildren(...home.apps.map((app) =>
     el("button", { type: "button", onclick: attempt(() => launch(app.id, app.name)) }, icon(iconOf(app)), app.name)));
   drawPlaces();
+  drawMoments();
 
   const { browser } = tv;
   $("browser").hidden = !!browser?.drm;
@@ -365,22 +376,25 @@ const KINDS = {
   sun: ["Sol y luna", 33, 4.6, 0.5, 0.45],
   clocks: ["Relojes del mundo", 31, 6.8, 0.5, 1],
   tasks: ["Pendientes", 17, 9, 1, 0.8],
+  news: ["Noticias", 23.5, 10.5, 0, 1],
+  sports: ["Deportes", 20.5, 10.5, 1, 1],
+  quote: ["Refrán del día", 19, 6, 0.5, 0.5],
 };
 const SCALE = { small: 0.8, medium: 1, large: 1.4 };
 let selected = null;
 
-const editWidget = (kind, change) => edit((h) => { const w = h.widgets.find((w) => w.kind === kind); if (w) change(w); });
+const editWidget = (kind, change) => edit((h) => { const w = look(h).widgets.find((w) => w.kind === kind); if (w) change(w); });
 
 function drawStage() {
-  const { home } = tv;
+  const { home } = tv, { widgets } = look(home);
   if (dragging) return;
-  if (!home.widgets.some((w) => w.kind === selected)) selected = null;
+  if (!widgets.some((w) => w.kind === selected)) selected = null;
   const place = (node, x, y) => {
     node.style.left = `${x * 100}%`;
     node.style.top = `${y * 100}%`;
     node.style.translate = `${-x * 100}% ${-y * 100}%`;
   };
-  $("area").replaceChildren(...home.widgets.map((w) => {
+  $("area").replaceChildren(...widgets.map((w) => {
     const [name, width, height] = KINDS[w.kind];
     const node = button(el("span", {}, name.split(" ")[0]), null, { ariaLabel: name });
     node.dataset.kind = w.kind;
@@ -429,7 +443,7 @@ function drawStage() {
     return node;
   }));
 
-  const widget = home.widgets.find((w) => w.kind === selected);
+  const widget = widgets.find((w) => w.kind === selected);
   $("chosen").hidden = !widget;
   if (widget) {
     $("chosen").querySelector("b").textContent = KINDS[selected][0];
@@ -439,18 +453,17 @@ function drawStage() {
   }
   $("city").textContent = `Ciudad: ${home.city?.name ?? "sin elegir"}`;
   if (document.activeElement !== $("note").note) $("note").note.value = home.note;
-  if (!$("countdown").contains(document.activeElement)) {
-    $("countdown").elements.name.value = home.countdown?.name ?? "";
-    $("countdown").date.value = home.countdown?.date ?? "";
-  }
 
   drawClocks();
   drawTasks();
+  drawStyle();
+  drawTopics();
+  drawTeams();
 
-  const missing = Object.keys(KINDS).filter((k) => !home.widgets.some((w) => w.kind === k));
+  const missing = Object.keys(KINDS).filter((k) => !widgets.some((w) => w.kind === k));
   $("kinds").replaceChildren(...missing.map((kind) => button(`+ ${KINDS[kind][0]}`, attempt(async () => {
     const [, , , x, y] = KINDS[kind];
-    await edit((h) => { h.widgets.push({ kind, x, y, size: "medium", glass: true }); });
+    await edit((h) => { look(h).widgets.push({ kind, x, y, size: "medium", glass: true }); });
     select(kind);
   }))));
   if (!missing.length) $("kinds").replaceChildren(el("p", { className: "hint" }, "Ya están todos en la TV"));
@@ -463,7 +476,7 @@ function select(kind) {
   if (kind === "photos") loadPhotos().catch(console.error);
 }
 
-$("remove").onclick = attempt(() => edit((h) => { h.widgets = h.widgets.filter((w) => w.kind !== selected); }));
+$("remove").onclick = attempt(() => edit((h) => { const l = look(h); l.widgets = l.widgets.filter((w) => w.kind !== selected); }));
 $("glass").onchange = attempt((e) => { const on = e.target.checked; return editWidget(selected, (w) => { w.glass = on; }); });
 for (const b of document.querySelectorAll("[data-size]"))
   b.onclick = attempt(() => editWidget(selected, (w) => { w.size = b.dataset.size; }));
@@ -535,12 +548,6 @@ $("note").onsubmit = (e) => {
   e.preventDefault();
   const note = e.target.note.value;
   attempt(async () => { await edit((h) => { h.note = note; }); say("Nota guardada"); })();
-};
-
-$("countdown").onsubmit = (e) => {
-  e.preventDefault();
-  const { name, date } = Object.fromEntries(new FormData(e.target));
-  attempt(async () => { await edit((h) => { h.countdown = { name: name.trim(), date }; }); say("Fecha guardada"); })();
 };
 
 /** Deja encuadrar la foto con los dedos y devuelve un JPEG con lo que se ve en el marco, como mucho
@@ -706,5 +713,256 @@ $("ads").onchange = attempt((e) => { const on = e.target.checked; return edit((h
 $("ambient").onchange = attempt((e) => { const on = e.target.checked; return edit((h) => { h.ambient = on; }); });
 $("ambientnow").onclick = attempt(() => api("/api/ambient", "POST"));
 $("own").onchange = attempt((e) => { const on = e.target.checked; return edit((h) => { h.own_network = on; }); });
+
+// ── Momentos ────────────────────────────────────────────────────────────────
+
+let typing = false; // hay cambios sin guardar en la cuenta regresiva
+$("countdown").oninput = () => { typing = true; };
+
+function drawMoments() {
+  const { home, profiles, profile, recents, show } = tv;
+  const use = (id) => attempt(async () => { typing = false; await api("/api/profiles", "POST", { use: id }); await refresh(); showPhoto(); });
+
+  $("who").hidden = profiles.length < 2;
+  $("who").replaceChildren(...profiles.map((p) => button(p.name, use(p.id), { ariaPressed: String(p.id === profile) })));
+  $("profiles").replaceChildren(...profiles.map((p) => row(p.name, p.id === profile ? "En uso" : "", null,
+    button("Nombre", attempt(async () => {
+      const name = prompt("Nombre del perfil", p.name)?.trim().slice(0, 24);
+      if (name) { await api("/api/profiles", "POST", { rename: { id: p.id, name } }); await refresh(); }
+    }), { ariaLabel: `Cambiar el nombre de ${p.name}` }),
+    p.id === 0 ? null : button("Quitar", attempt(async () => {
+      if (!confirm(`¿Quitar a ${p.name}? Se borran su fondo, sus apps y sus widgets.`)) return;
+      await api("/api/profiles", "POST", { remove: p.id });
+      await refresh();
+      showPhoto();
+    }), { ariaLabel: `Quitar a ${p.name}` }))));
+  $("addprofile").hidden = profiles.length >= 6;
+
+  $("showing").hidden = !show;
+  if (show) $("showing").firstElementChild.textContent = show > 1 ? `${show} fotos en la TV` : "Una foto en la TV";
+
+  $("again").hidden = !recents.length;
+  $("recents").replaceChildren(...recents.slice(0, 5).map((r) =>
+    row(r.name, "", iconOfRecent(r.id), button("Abrir", attempt(() => launch(r.id, r.name)), { ariaLabel: `Abrir ${r.name}` }))));
+
+  const appName = (id) => (home.apps.find((a) => a.id === id) ?? tv.catalog.find((e) => e.id === id))?.name ?? "una app que ya no está";
+  $("scenes").replaceChildren(...home.scenes.map((s) => {
+    const on = s.id === home.scene;
+    const detail = [on && "Puesta", s.app && `Abre ${appName(s.app)}`].filter(Boolean).join(" · ");
+    return row(s.name, detail, null,
+      button(on ? "Repetir" : "Poner", attempt(async () => {
+        await api("/api/scene", "POST", { id: s.id });
+        await refresh();
+        showPhoto();
+        say(`Escena: ${s.name}`);
+      }), { className: on ? "" : "main", ariaLabel: `Poner ${s.name}` }),
+      button("✕", attempt(async () => {
+        if (!confirm(`¿Borrar la escena ${s.name}?`)) return;
+        await edit((h) => { h.scenes = h.scenes.filter((x) => x.id !== s.id); if (h.scene === s.id) h.scene = null; });
+        showPhoto();
+      }), { ariaLabel: `Borrar ${s.name}` }));
+  }));
+  const scene = home.scenes.find((s) => s.id === home.scene);
+  $("noscene").hidden = $("inscene").hidden = !scene;
+  if (scene) $("inscene").textContent = `Está puesta la escena ${scene.name}: el fondo, el movimiento y los widgets que cambies aquí son para ella.`;
+  $("makescene").hidden = home.scenes.length >= 8;
+  const app = $("addscene").elements.app;
+  if (document.activeElement !== app) {
+    const chosen = app.value;
+    app.replaceChildren(el("option", { value: "" }, "Sin abrir ninguna app"), ...home.apps.map((a) => el("option", { value: a.id }, `Abre ${a.name}`)));
+    app.value = home.apps.some((a) => a.id === chosen) ? chosen : "";
+  }
+
+  if (!typing) {
+    const f = $("countdown").elements, c = home.countdown;
+    f.name.value = c?.name ?? "";
+    f.date.value = c?.date ?? "";
+    f.time.value = c?.time ?? "00:00";
+    f.message.value = c?.message ?? "";
+    f.show.checked = c?.show ?? true;
+  }
+}
+
+function iconOfRecent(id) {
+  if (!id.startsWith("url:")) return iconOf({ id, target: {} });
+  const host = (text) => (text && URL.canParse(text) ? new URL(text).hostname.replace(/^www\./, "") : "");
+  const page = host(id.slice(4)).replace(/^youtu\.be$/, "youtube.com");
+  return tv.catalog.find((e) => e.url && host(e.url) === page)?.icon;
+}
+
+$("forget").onclick = attempt(async () => { await api("/api/recents", "DELETE"); await refresh(); });
+$("noscene").onclick = attempt(async () => { await api("/api/scene", "POST", { id: null }); await refresh(); showPhoto(); });
+$("addscene").onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.target, name = form.elements.name.value.trim(), app = form.elements.app.value || null;
+  if (!name) return;
+  attempt(async () => {
+    await edit((h) => { const { widgets, effect } = look(h); h.scenes.push({ id: Date.now(), name, widgets, effect, app }); });
+    form.reset();
+    $("makescene").open = false;
+    say(`Escena ${name} creada`);
+  })();
+};
+$("addprofile").onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.target, name = form.elements.name.value.trim();
+  if (!name) return;
+  attempt(async () => {
+    await api("/api/profiles", "POST", { add: name });
+    form.reset();
+    typing = false;
+    await refresh();
+    showPhoto();
+    say(`Perfil de ${name} en uso`);
+  })();
+};
+
+async function saveCountdown() {
+  const f = $("countdown").elements;
+  const countdown = { name: f.name.value.trim(), date: f.date.value, time: f.time.value.slice(0, 5), message: f.message.value.trim(), show: f.show.checked };
+  await edit((h) => { h.countdown = countdown; });
+  typing = false;
+}
+$("countdown").onsubmit = (e) => {
+  e.preventDefault();
+  attempt(async () => { await saveCountdown(); say("Cuenta regresiva guardada"); })();
+};
+$("newyear").onclick = () => {
+  const f = $("countdown").elements, year = new Date().getFullYear() + 1;
+  f.name.value = "Año Nuevo";
+  f.date.value = `${year}-01-01`;
+  f.time.value = "00:00";
+  f.message.value = `¡Feliz ${year}!`;
+  f.show.checked = true;
+  typing = true;
+  say("Pulsa Guardar para dejarla lista");
+};
+$("trycount").onclick = attempt(async () => {
+  if (typing) {
+    if (!$("countdown").reportValidity()) return;
+    await saveCountdown();
+  }
+  await api("/api/countdown", "POST");
+  say("Mira la TV");
+});
+$("tomoments").onclick = () => document.querySelector("[data-tab=moments]").click();
+
+/** Reduce la foto entera, sin recortarla, para que viaje rápido. */
+async function shrink(file, max) {
+  const img = await createImageBitmap(file).catch(() => { throw new Error("No se pudo leer una foto"); });
+  const scale = Math.min(1, max / Math.max(img.width, img.height));
+  const canvas = el("canvas", { width: Math.round(img.width * scale), height: Math.round(img.height * scale) });
+  canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+  img.close();
+  return new Promise((done) => canvas.toBlob(done, "image/jpeg", 0.85));
+}
+$("toshow").onchange = attempt(async (e) => {
+  const files = [...e.target.files];
+  e.target.value = "";
+  for (const [i, file] of files.entries()) {
+    say(`Enviando ${i + 1} de ${files.length}…`);
+    await api("/show", "POST", await shrink(file, 1920));
+    if (i === 0) document.querySelector("[data-tab=control]").click();
+  }
+  if (files.length) say("Ya están en la TV");
+});
+$("endshow").onclick = attempt(() => api("/api/show", "DELETE"));
+$("keep").onclick = attempt(async () => {
+  const sent = tv.show, kept = await api("/api/show/keep", "POST");
+  say(kept < sent ? `Guardadas ${kept}: el widget admite 20 fotos` : "Guardadas en el widget de fotos");
+});
+
+// ── Estilo, noticias y deportes ─────────────────────────────────────────────
+
+const EFFECTS = { none: "Ninguno", snow: "Nieve", rain: "Lluvia", lights: "Luces", stars: "Estrellas" };
+const ACCENTS = { "": "El de cada app", "#1fb8a6": "Turquesa", "#2fa866": "Verde", "#f2b134": "Ámbar", "#f2784b": "Coral", "#d83a3a": "Rojo", "#2f7fe0": "Azul", "#f4f4f1": "Blanco" };
+
+function drawStyle() {
+  const { style } = tv.home, { effect } = look(tv.home);
+  $("effects").replaceChildren(...Object.entries(EFFECTS).map(([id, name]) =>
+    button(name, attempt(() => edit((h) => { look(h).effect = id; })), { ariaPressed: String(id === effect) })));
+
+  const save = (change) => attempt(() => edit((h) => { change(h.style); }));
+  // Con la paleta del teléfono abierta no se vuelve a dibujar: se cerraría
+  if (document.activeElement?.type !== "color") {
+    const color = el("input", { type: "color", value: style.accent || "#1fb8a6", ariaLabel: "Otro color" });
+    color.onchange = () => { color.blur(); save((s) => { s.accent = color.value; })(); };
+    const picker = el("label", { title: "Otro color" }, color), own = !!style.accent && !(style.accent in ACCENTS);
+    picker.style.background = own ? style.accent : "conic-gradient(#d83a3a,#f2b134,#2fa866,#1fb8a6,#2f7fe0,#d83a3a)";
+    picker.setAttribute("aria-pressed", own);
+    $("accents").replaceChildren(...Object.entries(ACCENTS).map(([value, name]) => {
+      const b = button("", save((s) => { s.accent = value; }), { ariaLabel: name, title: name, ariaPressed: String(value === style.accent) });
+      b.style.background = value || "linear-gradient(135deg,#e50914 33%,#1ed760 33% 66%,#0f79af 66%)";
+      return b;
+    }), picker);
+  }
+  for (const [box, key] of [["icons", "icons"], ["shapes", "shape"]])
+    for (const b of $(box).children) {
+      b.setAttribute("aria-pressed", b.dataset.v === style[key]);
+      b.onclick = save((s) => { s[key] = b.dataset.v; });
+    }
+}
+
+const IDEAS = ["México", "Tecnología", "Deportes", "Espectáculos", "Ciencia", "Videojuegos", "Economía", "Salud"];
+const addTopic = (topic) => attempt(async () => {
+  if (tv.home.topics.some((t) => t.toLowerCase() === topic.toLowerCase())) return say("Ese tema ya está");
+  await edit((h) => { h.topics.push(topic); });
+});
+function drawTopics() {
+  const { topics } = tv.home, full = topics.length >= 8;
+  $("topics").replaceChildren(...topics.map((t) => row(t, "", null,
+    button("Quitar", attempt(() => edit((h) => { h.topics = h.topics.filter((x) => x !== t); })), { ariaLabel: `Quitar ${t}` }))));
+  $("addtopic").hidden = full;
+  $("ideas").replaceChildren(...(full ? [] : IDEAS.filter((t) => !topics.includes(t))).map((t) => button(`+ ${t}`, addTopic(t))));
+}
+$("addtopic").onsubmit = (e) => {
+  e.preventDefault();
+  const form = e.target, topic = form.topic.value.trim();
+  if (topic) addTopic(topic)().then(() => form.reset());
+};
+
+let leagues = null, clubs = [];
+function drawTeams() {
+  if (selected === "sports" && !leagues) loadLeagues().catch(console.error);
+  const { teams } = tv.home;
+  $("teams").replaceChildren(...teams.map((t) => row(t.name, leagues?.find((l) => l.id === t.league)?.name, null,
+    button("Quitar", attempt(() => edit((h) => { h.teams = h.teams.filter((x) => x.league !== t.league || x.id !== t.id); })), { ariaLabel: `Quitar ${t.name}` }))));
+  $("addteam").hidden = teams.length >= 8;
+  drawClubs();
+}
+async function loadLeagues() {
+  leagues = [];
+  try { leagues = await api("/api/leagues"); } catch (e) { leagues = null; throw e; }
+  $("league").replaceChildren(el("option", { value: "" }, "Elige deporte y liga"), ...[...new Set(leagues.map((l) => l.sport))].map((sport) =>
+    el("optgroup", { label: sport }, ...leagues.filter((l) => l.sport === sport).map((l) => el("option", { value: l.id }, l.name)))));
+  drawTeams();
+}
+$("league").onchange = attempt(async () => {
+  const league = $("league").value;
+  clubs = [];
+  $("teamname").hidden = true;
+  $("teamname").value = "";
+  drawClubs();
+  if (!league) return;
+  $("clubs").replaceChildren(el("p", {}, "Buscando equipos…"));
+  let list;
+  try { list = await api(`/api/teams?league=${encodeURIComponent(league)}`); } catch (e) { $("clubs").replaceChildren(); throw e; }
+  if ($("league").value !== league) return;
+  clubs = list;
+  $("teamname").hidden = clubs.length < 12;
+  drawClubs();
+});
+$("teamname").oninput = () => drawClubs();
+/** Sin acentos ni mayúsculas: «america» encuentra «América». */
+const simple = (text) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+function drawClubs() {
+  const league = $("league").value, text = simple($("teamname").value.trim());
+  const has = (c) => tv.home.teams.some((t) => t.league === league && t.id === c.id);
+  $("clubs").replaceChildren(...clubs.filter((c) => !has(c) && simple(c.name).includes(text)).slice(0, 60).map((c) =>
+    row(c.name, "", null, button("Añadir", attempt(async () => {
+      await edit((h) => { h.teams.push({ league, id: c.id, name: c.name.slice(0, 60) }); });
+      say(`${c.name} ya está en la TV`);
+    }), { ariaLabel: `Añadir ${c.name}` }))));
+}
 
 connect();

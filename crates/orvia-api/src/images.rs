@@ -24,13 +24,40 @@ const PRESETS: &[(&str, &str, &[u8])] = &[
 ];
 const MAX_PHOTOS: usize = 20;
 
-fn wallpaper_path(dir: &Path) -> PathBuf {
-    dir.join("wallpaper.jpg")
+const MAX_SHOWN: usize = 40;
+
+/// Dónde está el fondo que toca ahora, según el perfil y la escena.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Wallpaper {
+    pub path: PathBuf,
+    /// Fondo incluido que se usa si el archivo no existe.
+    pub preset: Option<String>,
 }
 
-/// La foto elegida o, si no hay, el primer fondo incluido.
-pub fn wallpaper_bytes(dir: &Path) -> Vec<u8> {
-    fs::read(wallpaper_path(dir)).unwrap_or_else(|_| PRESETS[0].2.to_vec())
+impl Wallpaper {
+    /// El primer perfil conserva el nombre de siempre.
+    pub fn of_profile(dir: &Path, profile: u64) -> Self {
+        let name = if profile == 0 { "wallpaper.jpg".into() } else { format!("wallpaper-{profile}.jpg") };
+        Self { path: dir.join(name), preset: None }
+    }
+
+    pub fn of_scene(dir: &Path, profile: u64, scene: u64, preset: Option<String>) -> Self {
+        Self { path: dir.join("scenes").join(format!("{profile}-{scene}.jpg")), preset }
+    }
+
+    /// La foto elegida o, si no hay, un fondo incluido.
+    pub fn bytes(&self) -> Vec<u8> {
+        let included = || self.preset.as_deref().and_then(find).unwrap_or(PRESETS[0].2).to_vec();
+        fs::read(&self.path).unwrap_or_else(|_| included())
+    }
+
+    pub fn save(&self, bytes: &[u8]) -> io::Result<()> {
+        save(&self.path, bytes)
+    }
+
+    pub fn remove(&self) {
+        let _ = fs::remove_file(&self.path);
+    }
 }
 
 pub fn photo_path(dir: &Path, id: u64) -> PathBuf {
@@ -59,8 +86,12 @@ fn save(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 /// El teléfono convierte la foto a JPEG antes de enviarla.
+fn is_jpeg(body: &[u8]) -> bool {
+    body.starts_with(&[0xFF, 0xD8, 0xFF])
+}
+
 fn store(ctx: &Context, path: &Path, body: &[u8], change: Change) -> StatusCode {
-    if !body.starts_with(&[0xFF, 0xD8, 0xFF]) {
+    if !is_jpeg(body) {
         return StatusCode::UNSUPPORTED_MEDIA_TYPE;
     }
     match save(path, body) {
@@ -85,7 +116,7 @@ fn jpeg(path: &Path) -> Response {
 }
 
 pub(crate) async fn wallpaper(State(ctx): State<Context>) -> Response {
-    image(wallpaper_bytes(&ctx.tv.images_dir()))
+    image(ctx.tv.wallpaper().bytes())
 }
 
 pub(crate) async fn presets() -> Json<Vec<serde_json::Value>> {
@@ -103,13 +134,13 @@ pub(crate) async fn preset(UrlPath(id): UrlPath<String>) -> Response {
 
 pub(crate) async fn choose(State(ctx): State<Context>, Json(choice): Json<Id>) -> StatusCode {
     match find(&choice.id) {
-        Some(bytes) => store(&ctx, &wallpaper_path(&ctx.tv.images_dir()), bytes, Change::Wallpaper),
+        Some(bytes) => store(&ctx, &ctx.tv.wallpaper().path, bytes, Change::Wallpaper),
         None => StatusCode::NOT_FOUND,
     }
 }
 
 pub(crate) async fn set_wallpaper(State(ctx): State<Context>, body: Bytes) -> StatusCode {
-    store(&ctx, &wallpaper_path(&ctx.tv.images_dir()), &body, Change::Wallpaper)
+    store(&ctx, &ctx.tv.wallpaper().path, &body, Change::Wallpaper)
 }
 
 pub(crate) async fn list(State(ctx): State<Context>) -> Json<Vec<u64>> {
@@ -120,15 +151,46 @@ pub(crate) async fn photo(State(ctx): State<Context>, UrlPath(id): UrlPath<u64>)
     jpeg(&photo_path(&ctx.tv.images_dir(), id))
 }
 
-pub(crate) async fn add(State(ctx): State<Context>, body: Bytes) -> StatusCode {
-    let dir = ctx.tv.images_dir();
-    let ids = photos(&dir);
+/// Sitio para una foto nueva, si cabe.
+fn free_photo(dir: &Path) -> Option<PathBuf> {
+    let ids = photos(dir);
     if ids.len() >= MAX_PHOTOS {
-        return StatusCode::INSUFFICIENT_STORAGE;
+        return None;
     }
     let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64);
-    let id = now.max(ids.last().map_or(0, |last| last + 1));
-    store(&ctx, &photo_path(&dir, id), &body, Change::Photos)
+    Some(photo_path(dir, now.max(ids.last().map_or(0, |last| last + 1))))
+}
+
+pub(crate) async fn add(State(ctx): State<Context>, body: Bytes) -> StatusCode {
+    match free_photo(&ctx.tv.images_dir()) {
+        Some(path) => store(&ctx, &path, &body, Change::Photos),
+        None => StatusCode::INSUFFICIENT_STORAGE,
+    }
+}
+
+/// Fotos que se están viendo en la TV: viven en memoria hasta que se cierran.
+pub(crate) async fn show(State(ctx): State<Context>, body: Bytes) -> StatusCode {
+    if !is_jpeg(&body) {
+        return StatusCode::UNSUPPORTED_MEDIA_TYPE;
+    }
+    if ctx.tv.shown().len() >= MAX_SHOWN {
+        return StatusCode::INSUFFICIENT_STORAGE;
+    }
+    let done = tokio::task::spawn_blocking(move || ctx.tv.show_photo(body)).await;
+    if done.is_ok() { StatusCode::NO_CONTENT } else { StatusCode::INTERNAL_SERVER_ERROR }
+}
+
+/// Guarda en el widget de fotos lo que se está viendo; responde cuántas cupieron.
+pub(crate) async fn keep_shown(State(ctx): State<Context>) -> Result<Json<usize>, StatusCode> {
+    let dir = ctx.tv.images_dir();
+    let mut kept = 0;
+    for photo in ctx.tv.shown() {
+        let Some(path) = free_photo(&dir) else { break };
+        save(&path, &photo).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        kept += 1;
+    }
+    ctx.tv.changed(Change::Photos);
+    Ok(Json(kept))
 }
 
 pub(crate) async fn remove(State(ctx): State<Context>, UrlPath(id): UrlPath<u64>) -> StatusCode {

@@ -18,7 +18,7 @@
 
 La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 
-## Qué se ha probado (v0.8.0)
+## Qué se ha probado (v0.11.0)
 
 | | Estado |
 |---|---|
@@ -30,6 +30,7 @@ La tabla describe lo que está programado. Lo que se ha comprobado es esto:
 | Brave residente, sesiones y música por MPRIS | Probado con Brave 1.101, páginas de prueba y el gestor de ventanas de XFCE, en X11; falta con cuentas reales |
 | Puntero con zoom y pantalla escalada | Medido con Brave 1.101 a 80, 100 y 125 %, y escalas 1, 1,25 y 1,5 |
 | Modo para iniciar sesión (solo de reserva) | Probado en Linux con una página de prueba; falta con Google |
+| Cuenta regresiva, fotos, escenas, perfiles, noticias y deportes | Probados en Linux, con titulares y partidos reales; falta en Windows, macOS y la Toshiba |
 | Netflix, Spotify y otras con cuenta | Sin probar de forma sistemática |
 | Cambio de Wi-Fi y red propia | Probados con una red simulada; falta una tarjeta real |
 | Windows: actualizar desde el instalador, sesión y música | Se prueban en GitHub en cada cambio, con Brave y una página de prueba; falta con cuentas reales |

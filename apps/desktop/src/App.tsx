@@ -4,13 +4,23 @@ import { Ambient } from "./Ambient";
 import { Cinema } from "./Cinema";
 import { Dock } from "./Dock";
 import { RemoteCard } from "./RemoteCard";
+import { Motion } from "./Motion";
+import { Party, useParty } from "./Party";
+import { Recents } from "./Recents";
 import { Settings, Updating } from "./Settings";
-import { image, type RemoteInfo, type TvState } from "./tv";
+import { Show } from "./Show";
+import { image, lookOf, type RemoteInfo, type TvState } from "./tv";
 import { useAdaptiveGlass } from "./useAdaptiveGlass";
 import { useSpatialNavigation } from "./useSpatialNavigation";
 import { useChanged, useIdle, useRemoteCommands, useSection } from "./useTvEvents";
 import { Widgets } from "./Widgets";
 import "./App.css";
+
+/** El texto va oscuro sobre un color claro. */
+function bright(hex: string) {
+  const [r, g, b] = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  return 0.299 * r + 0.587 * g + 0.114 * b > 150;
+}
 
 export default function App() {
   const [now, setNow] = useState(new Date());
@@ -18,7 +28,7 @@ export default function App() {
   const [remote, setRemote] = useState<RemoteInfo | null>(null);
   const [wallpaper, setWallpaper] = useState("");
   const [version, setVersion] = useState("");
-  const [panel, setPanel] = useState<"settings" | "cine" | null>(null);
+  const [panel, setPanel] = useState<"settings" | "cine" | "recents" | null>(null);
   const [notice, setNotice] = useState("");
   const [updating, setUpdating] = useState("");
   const [ambient, setAmbient] = useState(false);
@@ -32,14 +42,18 @@ export default function App() {
       .then((url) => setWallpaper((old) => { if (old) URL.revokeObjectURL(old); return url; }))
       .catch(console.error);
   }, []);
+  // Con una app delante no se vería, y no debe interrumpirla
+  const [party, setParty] = useParty(tv?.home.countdown ?? null, !!tv && !tv.open);
+  const endParty = useCallback(() => setParty(null), [setParty]);
   useChanged("state", loadState);
   useChanged("wallpaper", loadWallpaper);
   useSection(useCallback((name: string) => {
     if (name === "cine") setPanel("cine");
     if (name === "ambient") { setPanel(null); setAmbient(true); }
+    if (name === "countdown") { setAmbient(false); setPanel(null); setParty(Date.now() + 10_000); }
   }, []));
   // Con una app delante no se vería, y sin red hace falta el código para conectarse
-  const free = !!tv && !tv.open && !panel && !updating;
+  const free = !!tv && !tv.open && !panel && !updating && !tv.show && !party;
   useIdle(free && (ambient || (tv.home.ambient && !!remote?.url && !remote.network)), ambient, 5, setAmbient);
 
   useEffect(() => {
@@ -63,6 +77,14 @@ export default function App() {
     return () => clearInterval(id);
   }, [loadState, loadWallpaper]);
 
+  const who = tv?.profiles.find((p) => p.id === tv.profile);
+  const lastWho = useRef<number | null>(null);
+  useEffect(() => {
+    if (!who) return;
+    if (lastWho.current !== null && lastWho.current !== who.id) { setPanel((p) => (p === "settings" ? p : null)); setNotice(`Perfil: ${who.name}`); }
+    lastWho.current = who.id;
+  }, [who?.id]);
+
   const message = tv?.message;
   useEffect(() => { if (message) setNotice(message); }, [message]);
   useEffect(() => {
@@ -73,7 +95,7 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setPanel(null);
+      if (e.key === "Escape") { setPanel(null); endParty(); }
       if (e.key === "F11" && !e.repeat) {
         e.preventDefault();
         invoke("toggle_fullscreen").catch(console.error);
@@ -81,10 +103,11 @@ export default function App() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, []);
+  }, [endParty]);
 
   const open = (id: string, name: string) => {
     if (id !== "cine") setNotice(`Abriendo ${name}…`);
+    if (id !== "cine") setPanel(null);
     invoke("launch", { id }).catch((e) => setNotice(String(e)));
   };
 
@@ -115,19 +138,30 @@ export default function App() {
 
   if (updating) return <Updating version={updating} />;
 
+  const full = panel === "cine" || panel === "recents";
+  const style = tv?.home.style;
+  const vars = {
+    ...(wallpaper && { "--photo": `url(${wallpaper})` }),
+    ...(style?.accent && { "--accent": style.accent, "--on-accent": bright(style.accent) ? "#101416" : "#fff" }),
+  } as CSSProperties;
   return (
-    <main className={panel === "cine" ? "dimmed" : ""} style={wallpaper ? { "--photo": `url(${wallpaper})` } as CSSProperties : undefined}>
-      {panel !== "cine" && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} message={tv?.message ?? null} />}
-      {tv && panel !== "cine" && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
+    <main className={full ? "dimmed" : ""} style={vars} data-accent={style?.accent ? "" : undefined} data-icons={style?.icons} data-shape={style?.shape}>
+      {tv && !tv.open && !ambient && !tv.show && !party && <Motion effect={lookOf(tv.home).effect} />}
+      {!full && <RemoteCard remote={remote} waiting={!!tv?.wifi && tv.home.own_network} message={tv?.message ?? null} />}
+      {tv && !full && <Widgets home={tv.home} now={now} music={tv.music} inert={!!panel} />}
       {tv && panel === "cine" && <Cinema catalog={tv.catalog} onOpen={open} />}
+      {tv && panel === "recents" && <Recents tv={tv} onOpen={open} onClose={() => setPanel(null)} />}
       {panel === "settings" && tv && (
         <Settings tv={tv} version={version} onUpdate={install} onError={setNotice} onClose={() => setPanel(null)} />
       )}
       {notice && <div className="glass notice" role="status">{notice}</div>}
-      {tv && panel !== "cine" && (
-        <Dock apps={tv.home.apps} catalog={tv.catalog} inert={!!panel} onOpen={open} onSettings={() => setPanel("settings")} />
+      {tv && !full && (
+        <Dock apps={tv.home.apps} catalog={tv.catalog} inert={!!panel} onOpen={open}
+          onRecents={tv.recents.length ? () => setPanel("recents") : null} onSettings={() => setPanel("settings")} />
       )}
       {ambient && tv && <Ambient now={now} music={tv.music} />}
+      {!!tv?.show && <Show count={tv.show} />}
+      {party && <Party event={tv?.home.countdown ?? null} target={party} onClose={endParty} />}
     </main>
   );
 }

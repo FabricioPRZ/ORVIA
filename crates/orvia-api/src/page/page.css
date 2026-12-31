@@ -11,7 +11,7 @@ p{margin:0}
 .hint,#status{opacity:.72;font-size:.92rem}
 #status{text-align:right}
 main{max-width:34rem;margin:auto;padding:.8rem 1.2rem calc(7rem + env(safe-area-inset-bottom))}
-button,.button,input,textarea,.card,.row{font:inherit;letter-spacing:inherit;color:inherit;background:#ffffff1c;border:1px solid #ffffff24;border-radius:1.2rem}
+button,.button,input,textarea,select,.card,.row{font:inherit;letter-spacing:inherit;color:inherit;background:#ffffff1c;border:1px solid #ffffff24;border-radius:1.2rem}
 button,.button{min-height:3rem;padding:.6rem 1.1rem;cursor:pointer;touch-action:manipulation;transition:background-color .15s,scale .2s var(--ease)}
 button:active,.button:active{background:#ffffff47;scale:.96}
 button:disabled{opacity:.45}
@@ -20,10 +20,10 @@ button svg{width:1.6rem;height:1.6rem;fill:none;stroke:currentColor;stroke-width
 .main{background:#fff;color:#0b1214;font-weight:600}
 .main:active{background:#ffffffc7}
 .button{display:grid;place-content:center}
-input,textarea{width:100%;min-height:3rem;padding:.7rem 1rem;resize:vertical}
+input,textarea,select{width:100%;min-height:3rem;padding:.7rem 1rem;resize:vertical}
 input::placeholder,textarea::placeholder{color:#ffffff9e}
 form{display:flex;flex-wrap:wrap;gap:.6rem;margin-top:.7rem}
-form input{flex:1 1 9rem}
+form input,form select{flex:1 1 9rem}
 .card{padding:1rem 1.1rem;margin-bottom:.8rem}
 .list{display:grid;gap:.5rem}
 .row{display:flex;align-items:center;gap:.7rem;padding:.5rem .5rem .5rem 1.1rem;min-height:3.8rem}
@@ -111,3 +111,27 @@ body>nav{position:fixed;left:50%;translate:-50% 0;bottom:calc(.8rem + env(safe-a
 body>nav button{flex:1;display:grid;justify-items:center;gap:.15rem;padding:.45rem .2rem;font-size:.76rem;background:none;border:0;border-radius:1.4rem;opacity:.75}
 body>nav [aria-current]{background:#ffffff29;opacity:1}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+select{appearance:none;background-image:linear-gradient(45deg,#0000 50%,#fff 50%),linear-gradient(-45deg,#0000 50%,#fff 50%);background-size:.4rem .4rem;background-position:calc(100% - 1.4rem) 55%,calc(100% - 1rem) 55%;background-repeat:no-repeat}
+option,optgroup{background:#131c1f;color:#fff}
+.wide{width:100%;margin-top:.6rem}
+.trio{display:grid;grid-template-columns:repeat(3,1fr);gap:.5rem;margin-top:.8rem}
+.trio button{padding:.5rem .2rem}
+form+.chips,.hint+.list,.hint+.chips,.hint+.button,.list+.hint,.chips+.hint,#addteam{margin-top:.7rem}
+#addteam>*+*{margin-top:.6rem}
+#clubs{max-height:18rem;overflow:auto}
+#countdown.card{margin:0}
+#countdown .pair{flex:1 1 100%;min-width:0;margin:0}
+#countdown .pair input{min-width:0;padding-inline:.7rem}
+#countdown label{flex:1 1 100%}
+#countdown button{flex:1 1 8rem;margin:0}
+.chips [aria-pressed=true]{background:#fff;color:#0b1214;font-weight:600}
+#who{margin-bottom:.8rem}
+#who button{min-height:2.75rem;padding:.4rem 1rem}
+#accents{display:flex;flex-wrap:wrap;gap:.7rem;margin:.6rem 0 1.2rem}
+#accents button,#accents label{position:relative;width:2.9rem;min-height:2.9rem;height:2.9rem;padding:0;border-radius:50%;border:2px solid #ffffff40;overflow:hidden;cursor:pointer}
+#accents [aria-pressed=true]{outline:3px solid #fff;outline-offset:3px}
+#accents input{position:absolute;inset:0;height:100%;opacity:0;padding:0}
+#dictate{display:grid;place-items:center}
+[data-icons=small]{--dock:.85}[data-icons=large]{--dock:1.15}
+@media (max-width:23rem){body>nav button{font-size:.68rem}}

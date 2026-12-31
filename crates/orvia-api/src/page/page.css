@@ -6,6 +6,7 @@ body::before{content:"";position:fixed;inset:-3rem;z-index:-1;background:linear-
 header{display:flex;justify-content:space-between;align-items:baseline;gap:1rem;max-width:34rem;margin:auto;padding:calc(1.2rem + env(safe-area-inset-top)) 1.2rem .3rem}
 h1{font-size:1.9rem;font-weight:650;letter-spacing:-.04em;margin:0}
 h2{font-size:1.15rem;font-weight:600;letter-spacing:-.02em;margin:2rem 0 .7rem}
+section>h2:first-child{margin-top:.6rem}
 b{font-weight:600}
 p{margin:0}
 .hint,#status{opacity:.72;font-size:.92rem}

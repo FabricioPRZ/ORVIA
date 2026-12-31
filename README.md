@@ -37,17 +37,19 @@
 
 ### En la TV
 
-| Widgets donde quieras | Modo ambiente |
+| Cuenta regresiva | Noticias, deportes y nieve |
 | --- | --- |
+| ![Mensaje ¡Feliz 2027! a pantalla completa con fuegos artificiales](docs/img/cuenta.jpg) | ![Inicio con nieve, un titular, el próximo partido de un equipo y el refrán del día](docs/img/noticias.jpg) |
+| **Widgets donde quieras** | **Modo ambiente** |
 | ![Calendario, pronóstico, sol y luna, relojes del mundo, pendientes y cuenta regresiva](docs/img/widgets.jpg) | ![Fondo a pantalla completa con la hora y la canción que suena](docs/img/ambiente.jpg) |
 | **Cine: películas y series gratis** | **Ajustes** |
 | ![Sección Cine, con ViX, Pluto TV, Tubi, Plex, Canela.TV y cine clásico](docs/img/cine.jpg) | ![Ajustes, con la búsqueda de actualizaciones y el bloqueo de anuncios](docs/img/ajustes.jpg) |
 
 ### En el teléfono
 
-<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: panel táctil y música, buscador, widgets y apps" width="860"></p>
+<p align="center"><img src="docs/img/telefono.webp" alt="El control en el teléfono: panel táctil, escenas, widgets y estilo" width="860"></p>
 
-<p align="center"><sub>Panel táctil y música · Buscador · Widgets · Apps. Las capturas usan datos de ejemplo.</sub></p>
+<p align="center"><sub>Panel táctil · Momentos · Widgets · Movimiento y estilo.</sub></p>
 
 ## Instalar
 
